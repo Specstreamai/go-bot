@@ -133,7 +133,12 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: desktop/package-lock.json
+          cache-dependency-path: |
+            desktop/package-lock.json
+            frontend/package-lock.json
+      - name: Install shared renderer dependencies
+        working-directory: frontend
+        run: npm ci
       - run: npm ci
       - run: npm test
       - name: Import release credentials into an isolated keychain
@@ -214,7 +219,12 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: desktop/package-lock.json
+          cache-dependency-path: |
+            desktop/package-lock.json
+            frontend/package-lock.json
+      - name: Install shared renderer dependencies
+        working-directory: frontend
+        run: npm ci
       - run: npm ci
       - run: npm run check
       - name: Native and video smoke tests
