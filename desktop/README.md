@@ -1,15 +1,20 @@
 # Go Bot Desktop
 
 Independent Electron + React + TypeScript + Vite desktop client for macOS and
-Windows. Linux makers are retained for future use. The renderer owns a snapshot of the Web interface and evolves
-independently: it has no source imports, symlinks, runtime dependency or build
-dependency on `frontend/`. The Controller HTTP/SSE API is the shared contract.
+Windows. Linux makers are retained for future use. The renderer owns its desktop
+interface and shares companion components, assets, locale resources and date
+formatting with
+`frontend/`. Building from source requires installing both clients’ dependencies;
+the packaged desktop app runs independently and does not need a Web server.
+The Controller HTTP/SSE API is the shared service contract.
 
 ## Run
 
 Use Node.js 22.12+ (Node 24 recommended).
 
 ```sh
+# From the repository root; no separate Web build is required.
+npm --prefix frontend ci
 cd desktop
 npm ci
 npm run dev

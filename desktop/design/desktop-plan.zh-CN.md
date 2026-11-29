@@ -6,7 +6,7 @@
 
 独立 Electron + React + TypeScript + Vite 项目，存放在 `desktop/`，拥有自己的
 package.json、锁文件、renderer、系统能力、测试和打包配置。初始界面从本仓库
-Web 的实现迁入独立副本，随后分别维护；桌面端构建和运行不读取 `frontend/`。
+Web 的界面实现迁入独立副本，随后分别维护。当前桌面端共享 `frontend/` 的虚拟形象组件与资源、多语言及日期格式化逻辑，因此源码构建需要同时安装 `desktop/` 和 `frontend/` 的依赖；打包后的应用不需要 Web 服务。
 不同时引入第二套组件库和视觉体系。后端协议继续使用 Controller HTTP/SSE。
 
 首版连接已运行的 Controller，既支持本机回环地址，也支持可信网络的 HTTPS
