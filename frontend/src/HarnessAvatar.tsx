@@ -1,5 +1,5 @@
-import whale from './assets/harness-whale.png'
+import { CompanionImage } from './companions/Companion'
 
 export function HarnessAvatar({ className }: { className: string }) {
-  return <img className={className} src={whale} alt="" width={384} height={384} />
+  return <CompanionImage className={className} />
 }

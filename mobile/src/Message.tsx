@@ -1,6 +1,7 @@
+import { CompanionImage } from './Companion'
 import { useLocale } from './locale'
 import { useState } from 'react'
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 import { MarkdownText } from './MarkdownText'
 import { ChatVideo } from './ChatVideo'
 import { ChevronDown, CircleCheck, CircleX, Layers2 } from 'lucide-react-native'
@@ -8,7 +9,7 @@ import { groupDisplayBlocks, messageBlocksForDisplay, type Message as Item, type
 import { Controller } from './api'
 import { FileTile, Images, ImageTools, type Preview } from './MessageMedia'
 export type { Preview } from './MessageMedia'
-import { accent, edge, glass, Hint, ink, logo, muted, s, userBubble } from './messageTheme'
+import { accent, edge, glass, Hint, ink, muted, s, userBubble } from './messageTheme'
 
 export function MessageView({ api, id, message, results, openImage, generating = false }: { api: Controller; id: string; message: Item; results: Transcript['toolResults']; openImage: (image: Preview) => void; generating?: boolean }) {
   const { t } = useLocale()
@@ -16,8 +17,8 @@ export function MessageView({ api, id, message, results, openImage, generating =
   const user = message.role === 'user'
   return <View style={[styles.message, user && { alignItems: 'flex-end' }]}>
     {!user && <View style={[s.row, { minHeight: 34 }]}>
-      <Image source={logo} style={styles.avatar} accessibilityLabel="Go Bot" />
-      {generating && <><ActivityIndicator size="small" color={accent} /><Text accessibilityLiveRegion="polite" style={s.caption}>{t('生成中')}</Text></>}
+      <CompanionImage style={styles.avatar} accessibilityLabel="Go Bot" testID="assistant-companion-original" />
+      {generating && <><ActivityIndicator size="small" color={accent} /><Text accessibilityLiveRegion="polite" style={s.caption}>{t('生成中') + '…'}</Text></>}
     </View>}
     <View style={[styles.content, user && styles.bubble]}>
       {groupDisplayBlocks(messageBlocksForDisplay(message), results).map(block => {

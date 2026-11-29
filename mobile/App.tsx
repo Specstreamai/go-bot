@@ -1,6 +1,7 @@
+import { CompanionProvider, CompanionImage } from './src/Companion'
 import { languages, LocaleProvider, useLocale } from './src/locale'
 import { useEffect, useRef, useState } from 'react'
-import { AppState, Animated, Easing, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, BackHandler } from 'react-native'
+import { AppState, Animated, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, BackHandler } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 import { File, Paths } from 'expo-file-system'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -11,7 +12,7 @@ import { LanguageSheet } from './src/LanguageSheet'
 import { Me, type LeaveGuard, type MePage, type Section } from './src/Me'
 import { TranscriptCache } from '../frontend/src/chat/transcriptCache'
 import { HostConnection } from '../frontend/src/chat/hostConnection'
-import { accent, Ambient, Button, edge, Field, Hint, ink, logo, muted, Panel, s, useReducedMotion } from './src/ui'
+import { accent, Ambient, Button, edge, Field, Hint, ink, muted, Panel, s, useReducedMotion } from './src/ui'
 
 const profileFile = new File(Paths.document, 'controller-profile.json')
 
@@ -32,7 +33,7 @@ const tabs = [{ id: 'chat', label: '聊天', Icon: MessageCircle }, { id: 'me', 
 type Tab = typeof tabs[number]['id']
 
 export default function App() {
-  return <SafeAreaProvider><StatusBar style="dark" /><LocaleProvider><Main /></LocaleProvider></SafeAreaProvider>
+  return <SafeAreaProvider><StatusBar style="dark" /><LocaleProvider><CompanionProvider><Main /></CompanionProvider></LocaleProvider></SafeAreaProvider>
 }
 
 function Main() {
@@ -92,7 +93,7 @@ function Main() {
     <Ambient />
     {api ? <Workspace api={api} exitAccount={() => { saveProfile(api.profile, false); setApi(undefined) }} /> : <KeyboardAvoidingView style={styles.app} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.connect, { paddingBottom: Math.max(inset.bottom, 20) }]}>
-        <View style={styles.brand}><Image source={logo} style={styles.connectLogo} /><Text style={styles.wordmark}>Go Bot</Text></View>
+        <View style={styles.brand}><CompanionImage style={styles.connectLogo} /><Text style={styles.wordmark}>Go Bot</Text></View>
         <Panel style={{ gap: 17, borderColor: '#d1d4d8' }}>
           <View style={styles.connectHeader}>
             <Text accessibilityRole="header" style={styles.connectHeading}>{t('连接服务器')}</Text>

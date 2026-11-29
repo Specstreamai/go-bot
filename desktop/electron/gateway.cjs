@@ -61,7 +61,7 @@ function gateway({ root, getController, fetchImpl = fetch }) {
       if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', { status: 405 })
       let name = decodeURIComponent(url.pathname)
       if (name.includes('\0') || name.includes('\\')) return new Response('Forbidden', { status: 403 })
-      if (name === '/' || /^\/(?:chat\/[\da-f-]{36}|settings\/(?:models|web-search|image-generation|proactive)|tasks|plugins)$/.test(name)) name = '/index.html'
+      if (name === '/' || /^\/(?:chat\/[\da-f-]{36}|settings\/(?:models|web-search|image-generation|proactive|companion)|tasks|plugins)$/.test(name)) name = '/index.html'
       const file = path.resolve(root, '.' + name)
       if (!file.startsWith(path.resolve(root) + path.sep)) return new Response('Forbidden', { status: 403 })
       const data = await readFile(file)
