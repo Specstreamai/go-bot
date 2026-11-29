@@ -1,3 +1,4 @@
+import { CompanionImage } from './Companion'
 import { useLocale } from './locale'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type AccessibilityState, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
@@ -25,7 +26,7 @@ export function Ambient() {
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   return <View style={{ gap: 0, alignItems: 'flex-start' }}>
-    <Image source={logo} style={{ width: 98, height: 76, marginLeft: -3 }} resizeMode="contain" />
+    <CompanionImage style={{ width: 98, height: 76, marginLeft: -3 }} resizeMode="contain" />
     <Text accessibilityRole="header" style={s.title}>{children}</Text>
   </View>
 }

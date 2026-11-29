@@ -1,11 +1,11 @@
-<h1 align="center">go-bot</h1>
+<h1 align="center"><img src="assets/app-icons/egg/readme-icon.png" width="40" height="40" align="absmiddle" alt="Go Bot App 图标">&nbsp;&nbsp;go-bot&nbsp;&nbsp;<img src="assets/brand/readme-spacer.svg" width="40" height="40" align="absmiddle" alt=""></h1>
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
 </p>
 
 <p align="center">
-  <img src="assets/harness-whale.png" width="184" alt="go-bot 蓝鲸头像">
+  <img src="assets/companions/headphone-fluff/original.png" width="184" alt="Go Bot 默认耳机卷毛小兽形象">
 </p>
 
 go-bot 是用 Go 实现的 Harness 系统，也是一款可自托管的 Personal Agent，
@@ -43,8 +43,11 @@ Go Bot 会记住与你交流的背景，持续关注你关心的事，并主动�
 
 ## 演示
 
+以下演示使用最新客户端重新展示已保存的真实会话和原始交付物。
+
 ### 移动端演示
 
+使用最新版 iOS 应用和默认耳机小兽录制，中英文 README 共用同一组移动端演示。
 
 <table align="center" width="100%">
   <tr>
@@ -115,7 +118,7 @@ Go Bot 会记住与你交流的背景，持续关注你关心的事，并主动�
     <td width="50%" valign="top" align="center">
       <h3>两张参考图编辑图片</h3>
       <img src="docs/showcase/ai-image-demo.gif" width="260" alt="上传蓝鲸和色板、编辑图片并在会话中交付结果">
-      <p>参考蓝鲸 Logo 和珊瑚杏色色板，重新配色并在会话中交付一张 2048 × 2048 的图片。</p>
+      <p>参考原始蓝鲸图片和珊瑚杏色色板，重新配色并在会话中交付一张 2048 × 2048 的图片。</p>
       <a href="docs/showcase/ai-image-result.webp">看生成结果</a>
     </td>
     <td width="50%" valign="top" align="center">

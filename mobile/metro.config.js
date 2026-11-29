@@ -5,5 +5,11 @@ const config = getDefaultConfig(__dirname)
 config.watchFolders = [...config.watchFolders, path.resolve(__dirname, '../frontend/src')]
 // Shared interaction hooks must use this app's React instance. Do not resolve
 // a second Web React (or require Web node_modules) when bundling native code.
-config.resolver.extraNodeModules = { ...config.resolver.extraNodeModules, react: path.resolve(__dirname, 'node_modules/react') }
+config.resolver.extraNodeModules = {
+  ...config.resolver.extraNodeModules,
+  react: path.resolve(__dirname, 'node_modules/react'),
+  // Shared PNGs live beside the Web sources; their generated asset modules
+  // must resolve the native registry from this app, just like shared hooks.
+  'react-native': path.resolve(__dirname, 'node_modules/react-native'),
+}
 module.exports = config

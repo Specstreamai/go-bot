@@ -52,7 +52,7 @@ test('Web, Desktop and mobile resolve shared labels, interpolate values and fall
   }
   assert.equal(translate('zh-TW', 'Models'), '模型')
   assert.equal(translate('zh-TW', 'Save'), '儲存')
-  assert.equal(translate('ja', 'Working'), '処理中')
+  assert.equal(translate('ja', 'Working'), '作業中')
   assert.equal(translate('ko', 'Every'), '매')
   assert.equal(translate('en', 'Keep {name}'), 'Keep {name}')
 })

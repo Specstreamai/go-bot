@@ -1,0 +1,9 @@
+// Test-only Gradle init script: embed the production JS and assets into the
+// debuggable emulator APK so lifecycle checks do not depend on a Metro server.
+allprojects {
+    afterEvaluate { project ->
+        if (project.path == ':app') {
+            project.extensions.getByName('react').debuggableVariants.set([])
+        }
+    }
+}

@@ -1,11 +1,11 @@
-<h1 align="center">go-bot</h1>
+<h1 align="center"><img src="assets/app-icons/egg/readme-icon.png" width="40" height="40" align="absmiddle" alt="Go Bot App icon">&nbsp;&nbsp;go-bot&nbsp;&nbsp;<img src="assets/brand/readme-spacer.svg" width="40" height="40" align="absmiddle" alt=""></h1>
 
 <p align="center">
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
-  <img src="assets/harness-whale.png" width="184" alt="go-bot blue whale mascot">
+  <img src="assets/companions/headphone-fluff/original.png" width="184" alt="Go Bot default companion with spiral headphones">
 </p>
 
 go-bot is a Go-based Harness system and a self-hosted personal
@@ -50,8 +50,11 @@ and opens in your browser without a separate download.
 
 ## Demos
 
+The demos replay saved real conversations and their original deliverables in the current clients.
+
 ### Mobile demos
 
+Recorded in the latest iOS app with the default headphone companion. The two READMEs share the same mobile demos.
 
 <table align="center" width="100%">
   <tr>
@@ -120,7 +123,7 @@ and a PowerPoint deck. [Stanford HAI 2026 AI Index](https://hai.stanford.edu/ai-
     <td width="50%" valign="top" align="center">
       <h3>Image editing with two references</h3>
       <a href="docs/showcase/en/web-image.gif"><img src="docs/showcase/en/web-image.gif" width="260" alt="English Web conversation showing the two reference images and the generated coral whale"></a>
-      <p>Recolor the project mascot using the original image and a reference swatch.</p>
+      <p>Recolor a whale illustration using the original image and a reference swatch.</p>
     </td>
     <td width="50%" valign="top" align="center">
       <h3>Scheduled reminder</h3>

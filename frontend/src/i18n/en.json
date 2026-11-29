@@ -956,5 +956,21 @@
   "{name} is empty.": "{name} is empty.",
   "{name} is now in use.": "{name} is now in use.",
   "{name} settings saved.": "{name} settings saved.",
-  "{title} providers": "{title} providers"
+  "{title} providers": "{title} providers",
+  "Companion": "Companion",
+  "Choose a companion. Your choice is saved only on this device.": "Choose a companion. Your choice is saved only on this device.",
+  "Current companion": "Current companion",
+  "Preview state": "Preview state",
+  "Choose a companion": "Choose a companion",
+  "Original": "Original",
+  "Thinking": "Thinking",
+  "Daydreaming": "Daydreaming",
+  "Curly chick": "Curly chick",
+  "Orange cat": "Orange cat",
+  "Headphone fluff": "Headphone fluff",
+  "Ronin mouse": "Ronin mouse",
+  "Mushroom dog": "Mushroom dog",
+  "Capybara": "Capybara",
+  "Ivory robot": "Ivory robot",
+  "Yellow robot": "Yellow robot"
 }

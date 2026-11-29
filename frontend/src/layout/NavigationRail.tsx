@@ -1,3 +1,5 @@
+import { CompanionImage } from '../companions/Companion'
+import { defaultCompanion } from '../companions/catalog'
 import { useEffect, useRef, useState } from 'react'
 import { CalendarClock, FolderOpen, MessageCircle, Power, Puzzle, Settings2 } from 'lucide-react'
 import { HarnessAvatar } from '../HarnessAvatar'
@@ -37,7 +39,7 @@ export function NavigationRail(props: Props) {
     <div className="rail-bottom">
       <button type="button" className="rail-button" aria-label={t('Settings')} title={t('Settings')} aria-current={props.section === 'settings' ? 'page' : undefined} onClick={props.onSettings}><Settings2 size={20} strokeWidth={1.65} /><span className="rail-tooltip">{t('Settings')}</span></button>
       <div className="rail-account" ref={dock} onKeyDown={event => { if (event.key === 'Escape') { setAccount(false); dock.current?.querySelector<HTMLButtonElement>('button')?.focus() } }}>
-        <button id="account-menu-toggle" className="rail-avatar" type="button" aria-label={t('Account actions')} title={props.userId} aria-expanded={account} onClick={() => setAccount(value => !value)}>{Array.from(props.userId)[0]?.toUpperCase()}</button>
+        <button id="account-menu-toggle" className="rail-avatar" type="button" aria-label={t('Account actions')} title={props.userId} aria-expanded={account} onClick={() => setAccount(value => !value)}><CompanionImage id={defaultCompanion} className="rail-account-avatar" /></button>
         {account && <div className="account-popover" role="group" aria-label={t('Account actions')}>
           <div className="rail-account-heading"><strong>{props.userId}</strong><span>{t(props.ready ? 'Personal workspace' : 'Host unavailable')}</span></div>
           <button type="button" onClick={() => { setAccount(false); props.onSettings() }}><Settings2 size={17} />{t('Settings')}</button>

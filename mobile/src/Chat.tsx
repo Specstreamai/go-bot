@@ -1,3 +1,6 @@
+import { CompanionImage } from './Companion'
+import { companionStateNames, type CompanionState } from '../../frontend/src/companions/catalog'
+import { useCompanionActivity } from '../../frontend/src/companions/useCompanionActivity'
 import { VideoViewport, notifyVideoViewport } from './VideoViewport'
 import { useLocale } from './locale'
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ComponentType, type ReactElement } from 'react'
@@ -17,7 +20,7 @@ import { HostFilesSheet } from './HostFilesSheet'
 import { ImageViewer } from './ImageViewer'
 import { addAttachments, pickPhotos, readLibrary, type LibraryEntry } from './library'
 import { MessageView, type Preview } from './Message'
-import { accent, Button, Field, edge, glass, Hint, IconButton, ink, logo, muted, Panel, s, Sheet, SheetScroll, TintIcon, useReducedMotion, userBubble, warning, wash } from './ui'
+import { accent, Button, Field, edge, glass, Hint, IconButton, ink, muted, Panel, s, Sheet, SheetScroll, TintIcon, useReducedMotion, userBubble, warning, wash } from './ui'
 import { ApprovalSheet, PermissionSheet, permissionNames } from './PermissionSheets'
 import type { PermissionMode } from '../../frontend/src/chat/permissions'
 import { useTranscript } from './useTranscript'
@@ -103,8 +106,8 @@ export function Chat({ api, cache, id, active, preparation, retryPreparation, re
     return () => { unsubscribe(); clearTimeout(timer) }
   }, [cache, overlay, api])
   const [sending, setSending] = useState(false)
-  const [activity, setActivity] = useState({ id: '', working: false })
-  const reportWorking = useCallback((working: boolean) => setActivity(previous => previous.id === id && previous.working === working ? previous : { id, working }), [id])
+  const [activity, setActivity] = useState<{ id: string; state: CompanionState }>({ id: '', state: 'daydreaming' })
+  const reportActivity = useCallback((state: CompanionState) => setActivity(previous => previous.id === id && previous.state === state ? previous : { id, state }), [id])
   const [creating, setCreating] = useState(false)
   const createInFlight = useRef(false)
   const [picking, setPicking] = useState(false)
@@ -201,7 +204,7 @@ export function Chat({ api, cache, id, active, preparation, retryPreparation, re
     <View style={{ flex: 1, paddingBottom: bottomInset, backgroundColor: '#fff' }}>
     <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
     {!id ? <View style={[styles.emptyChat, { paddingTop: headerHeight }]}>
-      <Image source={logo} accessibilityLabel="Go Bot" resizeMode="contain" style={styles.emptyLogo} />
+      <CompanionImage accessibilityLabel="Go Bot" resizeMode="contain" style={styles.emptyLogo} />
       {resolving && !lookupError ? <ActivityIndicator color={accent} accessibilityLabel={t('正在读取会话…')} />
         : <Button label={t('创建新会话')} primary busy={creating} onPress={createChat}><Plus size={18} color="white" /></Button>}
       {resolving && lookupError && <Button label={t('重新加载')} onPress={retryLookup} />}
@@ -209,7 +212,7 @@ export function Chat({ api, cache, id, active, preparation, retryPreparation, re
         {notice.includes('默认模型') && <Button label={t('打开模型设置')} onPress={openModelSettings} />}
       </View>}
     </View> : <Conversation key={id} api={api} cache={cache} id={id} topInset={headerHeight} lead={preparationNotice} active={active && !overlay} onUnavailable={onUnavailable}
-      pending={pending?.session === id ? pending : undefined} sending={sending} onWorkingChange={reportWorking}
+      pending={pending?.session === id ? pending : undefined} sending={sending} onActivityChange={reportActivity}
       renderComposer={({ idle, generation, cancel, questionButton, livePermission }) => <View style={styles.composerShell}>
         {questionButton}
         {attachments.length > 0 && <View style={styles.draftRail}>
@@ -260,7 +263,7 @@ export function Chat({ api, cache, id, active, preparation, retryPreparation, re
         </HeaderMask>
       </View>
       <View pointerEvents="box-none" style={[styles.head, { marginTop: inset.top }]}>
-        {!!id && <View style={styles.brandPosition} pointerEvents="none"><FloatingLogo active={active} working={activity.id === id && activity.working} /></View>}
+        {!!id && <View style={styles.brandPosition} pointerEvents="none"><FloatingLogo active={active} state={id === api.mainSessionId ? activity.id === id ? activity.state : 'daydreaming' : 'original'} /></View>}
         <IconButton label={t('打开会话列表')} style={styles.headButton} onPress={() => { Keyboard.dismiss(); show('chats'); void refreshChats() }}><ListFilter size={21} color={ink} strokeWidth={1.65} /></IconButton>
         <View pointerEvents="none" style={{ flex: 1 }} />
         <ChatMenu onFiles={() => show('files')} onPlugins={openPlugins} />
@@ -326,52 +329,47 @@ export function Chat({ api, cache, id, active, preparation, retryPreparation, re
   </>
 }
 
-function FloatingLogo({ active, working }: { active: boolean; working: boolean }) {
+function FloatingLogo({ active, state }: { active: boolean; state: CompanionState }) {
   const { t } = useLocale()
   const reduced = useReducedMotion()
   const offset = useRef(new Animated.Value(0)).current
-  const progress = useRef(new Animated.Value(working ? 1 : 0)).current
   const pulse = useRef(new Animated.Value(1)).current
+  const busy = state === 'thinking' || state === 'working'
   useEffect(() => {
-    const transition = Animated.timing(progress, { toValue: working ? 1 : 0, duration: reduced ? 0 : 220, easing: Easing.out(Easing.cubic), useNativeDriver: true })
-    transition.start()
-    return () => transition.stop()
-  }, [working, reduced, progress])
-  useEffect(() => {
-    if (!working || !active || reduced) { pulse.setValue(1); return }
-    const breathing = Animated.loop(Animated.sequence([
+    if (!busy || !active || reduced) { pulse.setValue(1); return }
+    const animation = Animated.loop(Animated.sequence([
       Animated.timing(pulse, { toValue: .3, duration: 750, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
       Animated.timing(pulse, { toValue: 1, duration: 750, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
     ]))
-    breathing.start()
-    return () => breathing.stop()
-  }, [working, active, reduced, pulse])
+    animation.start()
+    return () => animation.stop()
+  }, [busy, active, reduced, pulse])
   useEffect(() => {
     if (!active || reduced) { offset.setValue(0); return }
     const settings = { duration: 1450, easing: Easing.inOut(Easing.sin), useNativeDriver: true }
-    const floating = Animated.loop(Animated.sequence([
+    const animation = Animated.loop(Animated.sequence([
       Animated.timing(offset, { ...settings, toValue: -4 }),
       Animated.timing(offset, { ...settings, toValue: 0 }),
     ]))
-    floating.start()
-    return () => floating.stop()
+    animation.start()
+    return () => animation.stop()
   }, [active, offset, reduced])
-  return <Animated.View accessible accessibilityLabel={working ? 'Go Bot · ' + t('Working') : 'Go Bot'} accessibilityLiveRegion="polite" style={[styles.brandBadge, { transform: [{ translateY: offset }] }]}>
-    <View style={styles.brandAvatar}><Image source={logo} resizeMode="contain" style={styles.brandLogo} /></View>
-    <View style={styles.brandNamePlate}>
-      <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.brandStatus, { opacity: Animated.subtract(1, progress), transform: [{ translateY: Animated.multiply(progress, -3) }] }]}><Text style={styles.brandName}>Go Bot</Text></Animated.View>
-      <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.brandStatus, { opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [3, 0] }) }] }]}>
-        <Animated.View style={[styles.workingDot, { opacity: pulse }]} /><Text style={styles.brandName}>{t('Working')}</Text>
-      </Animated.View>
-    </View>
+  const label = state === 'original' ? 'Go Bot' : t(companionStateNames[state]) + '…'
+  return <Animated.View accessible accessibilityLabel={'Go Bot · ' + label} accessibilityLiveRegion="polite" testID={'floating-companion-' + state}
+    style={[styles.brandBadge, { transform: [{ translateY: offset }] }]}>
+    <View style={styles.brandAvatar}><CompanionImage state={state} style={styles.brandLogo} /></View>
+    <View style={styles.brandNamePlate}><View style={styles.brandStatus}>
+      {busy && <Animated.View style={[styles.workingDot, { opacity: pulse }]} />}
+      <Text style={styles.brandName}>{label}</Text>
+    </View></View>
   </Animated.View>
 }
 
 type Pending = { id: string; session: string; text: string; files: LibraryEntry[] }
-function Conversation({ api, cache, id, pending, active, sending, onUnavailable, onWorkingChange, renderComposer, topInset, lead }: {
+function Conversation({ api, cache, id, pending, active, sending, onUnavailable, onActivityChange, renderComposer, topInset, lead }: {
   api: Controller; cache: TranscriptCache; id: string; pending?: Pending; active: boolean; sending: boolean
   onUnavailable: (id: string) => void; topInset: number; lead?: React.ReactNode
-  onWorkingChange: (working: boolean) => void
+  onActivityChange: (state: CompanionState) => void
   renderComposer: (controls: { idle: boolean; generation: boolean; cancel: () => void; questionButton?: React.ReactNode; livePermission?: PermissionMode }) => React.ReactNode
 }) {
   const { t } = useLocale()
@@ -405,8 +403,9 @@ function Conversation({ api, cache, id, pending, active, sending, onUnavailable,
   const displayTurn = turn ?? playback.pendingTurn
   const hasReply = generating && replies.some(message => message.role === 'assistant' && message.turn === displayTurn)
   const waiting = awaiting || generating && !hasReply
-  useEffect(() => { onWorkingChange(Boolean(awaiting || generating || sending)) }, [awaiting, generating, sending, onWorkingChange])
-  const title = waiting ? t('正在等待回复…') : t('生成中')
+  const companionState = useCompanionActivity(id, state, Boolean(awaiting || sending))
+  useEffect(() => { onActivityChange(companionState) }, [companionState, onActivityChange])
+  const title = waiting ? t('正在等待回复…') : t('生成中') + '…'
   const queue = visibleQueue(state, state.messages)
 
   async function action(work: () => Promise<unknown>) {
@@ -430,7 +429,7 @@ function Conversation({ api, cache, id, pending, active, sending, onUnavailable,
       {loading && <Hint>{t('正在读取会话…')}</Hint>}
       {!!error && <><Hint error>{t(error)}</Hint><Button label={t('重新加载')} onPress={reload} /></>}
       {!loading && !error && !replies.length && !waiting && <View style={styles.welcome}>
-        <Image source={logo} accessibilityLabel="Go Bot" style={{ width: 206, height: 182 }} />
+        <CompanionImage accessibilityLabel="Go Bot" style={{ width: 206, height: 182 }} />
         <Text style={styles.welcomeTitle}>{t('今天想做什么？')}</Text>
       </View>}
       {replies.map(message)}
@@ -439,7 +438,7 @@ function Conversation({ api, cache, id, pending, active, sending, onUnavailable,
         {!!pending.text && <Text style={s.body}>{pending.text}</Text>}
       </View>}
       {waiting && !hasReply && <View style={s.row}>
-        <Image source={logo} style={{ width: 36, height: 36 }} />
+        <CompanionImage style={{ width: 36, height: 36 }} />
         <ActivityIndicator size="small" color={accent} /><Text accessibilityLiveRegion="polite" style={s.caption}>{title}</Text>
       </View>}
       {connecting && <Hint>{t('正在重新连接…')}</Hint>}
@@ -475,8 +474,8 @@ const styles = StyleSheet.create({
   brandBadge: { alignItems: 'center' },
   brandAvatar: { width: 48, height: 44, alignItems: 'center', justifyContent: 'center' },
   brandLogo: { width: 48, height: 44 },
-  brandNamePlate: { marginTop: -1, height: 28, width: 80, borderRadius: 16, backgroundColor: '#fff', boxShadow: '0 4px 14px rgba(23,25,28,0.075)' },
-  brandStatus: { ...StyleSheet.absoluteFill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  brandNamePlate: { marginTop: -1, height: 28, paddingHorizontal: 12, borderRadius: 16, backgroundColor: '#fff', boxShadow: '0 4px 14px rgba(23,25,28,0.075)' },
+  brandStatus: { height: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   workingDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: ink },
   brandName: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: ink, letterSpacing: -.2 },
   headButton: { backgroundColor: 'rgba(255,255,255,0.7)' },

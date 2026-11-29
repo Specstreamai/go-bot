@@ -1,3 +1,5 @@
+import { CompanionImage, CompanionPicker } from './Companion'
+import { defaultCompanion } from '../../frontend/src/companions/catalog'
 import { ProtocolDropdown } from './ProtocolDropdown'
 import { imageGenerationSettingsEnabled } from '../../frontend/src/features'
 import { changeProtocolURL, modelProtocol, modelRequestURL, protocolNames, protocolURLs, type ModelProtocol } from '../../frontend/src/settings/modelProtocol'
@@ -14,7 +16,7 @@ import { Proactive } from './Proactive'
 import { Controller, problem, type ModelSettings, type ProviderPage, type ProviderSettings } from './api'
 import { getAvatar, pickAvatar } from './library'
 import { LanguageSheet } from './LanguageSheet'
-import { accent, Button, danger, Field, Hint, IconButton, edge, glass, ink, logo, muted, Panel, s, Sheet, SheetScroll, useReducedMotion, wash, type PageChrome } from './ui'
+import { accent, Button, danger, Field, Hint, IconButton, edge, glass, ink, muted, Panel, s, Sheet, SheetScroll, useReducedMotion, wash, type PageChrome } from './ui'
 
 const providerLabels = { 'web-search': '网页搜索', 'image-generation': '图片生成' }
 export type Section = 'models' | ProviderPage | 'proactive'
@@ -53,7 +55,7 @@ export function Me({ api, cache, active, page, onPageChange, section, open, clos
   const header = <View style={me.profile}>
     {returnToChat && <View style={me.return}><IconButton label={t('返回聊天')} onPress={returnToChat}><ArrowLeft size={21} color={ink} /></IconButton></View>}
     <Pressable accessibilityRole="button" accessibilityLabel={t('更换头像')} onPress={() => setAvatarMenu(true)} style={({ pressed }) => [me.avatar, pressed && s.pressed]}>
-      {avatar ? <Image source={{ uri: avatar }} style={me.avatarImage} /> : <Image source={logo} style={me.defaultAvatar} resizeMode="contain" />}
+      {avatar ? <Image source={{ uri: avatar }} style={me.avatarImage} /> : <CompanionImage character={defaultCompanion} style={me.defaultAvatar} testID="default-user-avatar" />}
       <View style={me.edit}><Pencil size={16} color={ink} strokeWidth={1.6} /></View>
     </Pressable>
     <Text accessibilityRole="header" numberOfLines={2} style={me.account}>{account}</Text>
@@ -107,6 +109,7 @@ function Settings({ api, section, open, close, exitAccount, chrome }: {
 }) {
   const { t, language } = useLocale()
   const [languageOpen, setLanguageOpen] = useState(false)
+  const [companionOpen, setCompanionOpen] = useState(false)
   const [serverOpen, setServerOpen] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [modelDirty, setModelDirty] = useState(false)
@@ -126,9 +129,10 @@ function Settings({ api, section, open, close, exitAccount, chrome }: {
           ['web-search', '网页搜索', Search],
           ['proactive', 'Proactive assistance', Sparkles],
           ['image-generation', '图片生成', Drawing],
+          ['companion', 'Companion', Sparkles],
           ['language', '语言', Languages],
         ] as const).filter(([id]) => id !== 'image-generation' || imageGenerationSettingsEnabled).map(([id, label, Icon], index) => <Pressable accessibilityRole="button" key={id}
-          onPress={() => id === 'language' ? setLanguageOpen(true) : open(id)}
+          onPress={() => id === 'language' ? setLanguageOpen(true) : id === 'companion' ? setCompanionOpen(true) : open(id)}
           style={[s.row, { minHeight: 60, gap: 14 }, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: edge }]}>
           <Icon size={20} color={muted} strokeWidth={1.7} />
           <Text style={[s.body, { flex: 1 }]}>{t(label)}</Text>
@@ -159,6 +163,7 @@ function Settings({ api, section, open, close, exitAccount, chrome }: {
       <Hint error>{t(error)}</Hint>
     </SheetScroll>
     {languageOpen && <LanguageSheet onClose={() => setLanguageOpen(false)} />}
+    {companionOpen && <Sheet title={t('Companion')} onClose={() => setCompanionOpen(false)}><SheetScroll><CompanionPicker /></SheetScroll></Sheet>}
     {serverOpen && <Sheet title={t('服务器地址')} onClose={() => setServerOpen(false)} raised={62}><SheetScroll>
       <Panel><Text selectable style={s.body}>{api.profile.server}</Text></Panel>
     </SheetScroll></Sheet>}

@@ -1,3 +1,4 @@
+import { CompanionPicker } from '../../../frontend/src/companions/Companion'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LanguagePicker, useLocale } from './locale'
 import { ArrowLeft, FolderOpen, Globe, Image, SlidersHorizontal, Sparkles } from 'lucide-react'
@@ -21,10 +22,11 @@ import { ThemeToggle } from './layout/Theme'
 import { WorkspaceHeader } from './layout/WorkspaceHeader'
 import { Tasks } from './tasks/Tasks'
 
-type SettingsPage = 'models' | ProviderPage | 'plugins' | 'proactive' | 'tasks'
+type SettingsPage = 'models' | ProviderPage | 'plugins' | 'proactive' | 'tasks' | 'companion'
 
 function currentSettings(): SettingsPage | undefined {
   if (window.location.pathname === '/settings/models') return 'models'
+  if (window.location.pathname === '/settings/companion') return 'companion'
   if (window.location.pathname === '/settings/web-search') return 'web-search'
   if (window.location.pathname === '/settings/proactive') return 'proactive'
   if (window.location.pathname === '/settings/image-generation') return imageGenerationSettingsEnabled ? 'image-generation' : 'models'
@@ -436,11 +438,14 @@ function AccountChat({ userId, onExit }: { userId: string; onExit: () => void })
               onClick={() => selectSettings('web-search')}><Globe size={16} /> {t('Web search')}</button>
             <button type="button" aria-current={settingsPage === 'proactive' ? 'page' : undefined}
               onClick={() => selectSettings('proactive')}><Sparkles size={16} /> {t('Proactive assistance')}</button>
+            <button type="button" aria-current={settingsPage === 'companion' ? 'page' : undefined}
+              onClick={() => selectSettings('companion')}><Sparkles size={16} /> {t('Companion')}</button>
             {imageGenerationSettingsEnabled && <button type="button" aria-current={settingsPage === 'image-generation' ? 'page' : undefined}
               onClick={() => selectSettings('image-generation')}><Image size={16} /> {t('Image generation')}</button>}
           </nav>}
           <div className="settings-content">
             {settingsPage === 'models' ? <Models userId={userId} /> : settingsPage === 'plugins' ? <Plugins userId={userId} cache={transcriptCache} selected={selectedPlugin} onSelect={setSelectedPlugin} />
+              : settingsPage === 'companion' ? <CompanionPicker t={t} />
               : settingsPage === 'proactive' ? <Proactive userId={userId} onModels={() => selectSettings('models')} />
               : <ToolProviders key={settingsPage} userId={userId} page={settingsPage} />}
           </div>

@@ -42,7 +42,7 @@ async function startFixture({ webRoot, videos = false } = {}) {
       if (!file.startsWith(path.resolve(webRoot) + path.sep)) { res.writeHead(403); res.end(); return }
       try {
         const data = await fs.readFile(file)
-        const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2' }[path.extname(file)] || 'application/octet-stream'
+        const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' }[path.extname(file)] || 'application/octet-stream'
         res.writeHead(200, { 'Content-Type': type }); res.end(data)
       } catch { res.writeHead(404); res.end() }
       return
@@ -119,6 +119,6 @@ async function startFixture({ webRoot, videos = false } = {}) {
     send({ error: 'Unknown fixture endpoint: ' + url.pathname }, 404)
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  return { origin: 'http://127.0.0.1:' + server.address().port, id, ordinaryId, sessions, records, uploads, answers, emit, get streamCount() { return streamCount }, disconnect() { for (const stream of streams) stream.end() }, async close() { for (const stream of streams) stream.end(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) } }
+  return { origin: 'http://127.0.0.1:' + server.address().port, id, ordinaryId, sessions, records, uploads, answers, emit, durable, get streamCount() { return streamCount }, disconnect() { for (const stream of streams) stream.end() }, async close() { for (const stream of streams) stream.end(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) } }
 }
 module.exports = { startFixture }
