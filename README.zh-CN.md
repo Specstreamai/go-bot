@@ -35,10 +35,11 @@ Go Bot 会记住与你交流的背景，持续关注你关心的事，并主动�
   <a href="https://github.com/xyc999-ai/go-bot/releases/latest"><img src="assets/downloads/macos-x64.svg" alt="下载 macOS Intel（x64）版 Go Bot"></a>
   <a href="https://github.com/xyc999-ai/go-bot/releases/latest"><img src="assets/downloads/windows-x64.svg" alt="下载 Windows x64 版 Go Bot"></a>
   <a href="https://github.com/xyc999-ai/go-bot/releases/latest"><img src="assets/downloads/android-arm64.svg" alt="下载 Android ARM64 版 Go Bot"></a>
+  <a href="https://testflight.apple.com/join/8xEKEN6b"><img src="assets/downloads/ios-testflight.svg" alt="通过 TestFlight 下载 iOS 版 Go Bot"></a>
 </p>
 
-点击任一徽章进入最新 Release，在 **Assets** 中选择对应平台的安装包。
-桌面客户端连接同一台电脑上运行的 Controller；Android 通过手机可访问的 URL 连接 Controller。
+点击 macOS、Windows 或 Android 徽章进入最新 Release，在 **Assets** 中选择对应平台的安装包；点击 iOS 徽章通过 TestFlight 加入测试并安装。
+桌面客户端连接同一台电脑上运行的 Controller；iOS 和 Android 通过手机可访问的 URL 连接 Controller。
 请先按[快速开始](#快速开始)启动服务。[网页端](#网页端与桌面端)随 Controller 提供，在浏览器中打开即可，无需单独下载。
 
 ## 演示
