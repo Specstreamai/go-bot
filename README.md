@@ -40,11 +40,13 @@ build your own mobile, desktop, or messaging interface. [HTTP API](docs/api.md) 
   <a href="https://github.com/xyc999-ai/go-bot/releases/latest"><img src="assets/downloads/macos-x64.svg" alt="Download Go Bot for macOS Intel (x64)"></a>
   <a href="https://github.com/xyc999-ai/go-bot/releases/latest"><img src="assets/downloads/windows-x64.svg" alt="Download Go Bot for Windows x64"></a>
   <a href="https://github.com/xyc999-ai/go-bot/releases/latest"><img src="assets/downloads/android-arm64.svg" alt="Download Go Bot for Android ARM64"></a>
+  <a href="https://testflight.apple.com/join/8xEKEN6b"><img src="assets/downloads/ios-testflight.svg" alt="Download Go Bot for iOS via TestFlight"></a>
 </p>
 
-Each badge opens the latest Release. Choose your platform's installer under
-**Assets**. Desktop clients connect to a Controller running on the same computer;
-Android connects to a reachable Controller URL. Start Controller with the
+The macOS, Windows, and Android badges open the latest Release. Choose your platform's installer under
+**Assets**. The iOS badge opens the TestFlight invitation to install the beta app.
+Desktop clients connect to a Controller running on the same computer;
+iOS and Android connect to a reachable Controller URL. Start Controller with the
 [Quickstart](#quickstart). The [Web client](#web-and-desktop) is included with Controller
 and opens in your browser without a separate download.
 

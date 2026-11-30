@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="136" height="28" viewBox="0 0 136 28" role="img" aria-label="iOS: TestFlight">
+  <title>iOS · TestFlight</title>
+  <rect width="44" height="28" fill="#555"/>
+  <rect x="44" width="92" height="28" fill="#0A84FF"/>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Arial,sans-serif" font-size="12">
+    <text x="22" y="18">iOS</text>
+    <text x="90" y="18">TestFlight</text>
+  </g>
+</svg>
