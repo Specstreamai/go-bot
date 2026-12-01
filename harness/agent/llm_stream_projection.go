@@ -14,11 +14,12 @@ import (
 // actually observed on the wire; a provider's completed item may close a
 // block, but it never retroactively invents token deltas.
 type llmStreamProjection struct {
-	protocol llm.Protocol
-	emit     ModelStreamSink
-	blocks   map[llmStreamKey]*llmStreamBlock
-	next     int
-	finished bool
+	protocol      llm.Protocol
+	emit          ModelStreamSink
+	blocks        map[llmStreamKey]*llmStreamBlock
+	outputIndices map[string]int
+	next          int
+	finished      bool
 }
 
 type llmStreamKey struct{ output, content int }
@@ -30,7 +31,7 @@ type llmStreamBlock struct {
 }
 
 func newLLMStreamProjection(protocol llm.Protocol, emit ModelStreamSink) *llmStreamProjection {
-	return &llmStreamProjection{protocol: protocol, emit: emit, blocks: make(map[llmStreamKey]*llmStreamBlock)}
+	return &llmStreamProjection{protocol: protocol, emit: emit, blocks: make(map[llmStreamKey]*llmStreamBlock), outputIndices: make(map[string]int)}
 }
 
 func (p *llmStreamProjection) begin(key llmStreamKey, kind string) (*llmStreamBlock, error) {
@@ -147,6 +148,13 @@ func (p *llmStreamProjection) endResponseItems(response *llm.Response) error {
 		return nil
 	}
 	for output, item := range response.Output {
+		if p.protocol == llm.Responses {
+			if index, ok := p.outputIndices["item:"+item.ID]; item.ID != "" && ok {
+				output = index
+			} else if index, ok := p.outputIndices["call:"+item.CallID]; item.CallID != "" && ok {
+				output = index
+			}
+		}
 		if err := p.endItem(output, &item); err != nil {
 			return err
 		}
@@ -213,6 +221,17 @@ func (p *llmStreamProjection) push(event llm.StreamEvent) error {
 	if p.finished {
 		return errors.New("model stream emitted data after finish")
 	}
+	// Some compatible Responses providers reorder the final output array.
+	// Correlate settlement with observed item identities rather than its ordinals.
+	if p.protocol == llm.Responses && event.Item != nil {
+		if event.Item.ID != "" {
+			p.outputIndices["item:"+event.Item.ID] = event.OutputIndex
+		}
+		if event.Item.CallID != "" {
+			p.outputIndices["call:"+event.Item.CallID] = event.OutputIndex
+		}
+	}
+
 	key := llmStreamKey{event.OutputIndex, event.ContentIndex}
 	switch event.Type {
 	case "anthropic.block.start":

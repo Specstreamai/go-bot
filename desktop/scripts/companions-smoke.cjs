@@ -3,13 +3,13 @@ const fs = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
 const { chromium, _electron } = require('playwright')
-const { startFixture } = require('./controller-fixture.cjs')
+const { startNavigationFixture } = require('./navigation-fixture.cjs')
 
 async function run() {
   const root = path.resolve(__dirname, '../..')
   const out = path.join(root, 'test-results/companions')
   await fs.mkdir(out, { recursive: true })
-  const fixture = await startFixture({ webRoot: path.join(root, 'frontend/dist') })
+  const fixture = await startNavigationFixture()
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'companions-'))
   const native = process.env.COMPANION_NATIVE_DESKTOP === '1'
   const mode = native ? 'desktop' : 'web'

@@ -25,11 +25,22 @@ export function usePluginAuthorizations({ api, cache }: Pick<ScreenProps, 'api' 
 }
 export function Authorizations({ connections, onBusyChange, onBack }: Pick<ScreenProps, 'onBusyChange'> & { connections: ReturnType<typeof usePluginAuthorizations>; onBack: () => void }) {
   const { state, mcp, entries, busy, reload } = connections, { t } = useLocale(), attempt = state.attempt
-  const local = useLoopbackAuthorization(state, loopbackReceiver)
   useEffect(() => { onBusyChange(busy); return () => onBusyChange(false) }, [busy, onBusyChange])
   return <>
     <Toolbar title={attempt ? attempt.label : mcp.selected ? connectionTitle(mcp.selected) : 'Accounts and authorization'} busy={busy} onBack={() => { if (attempt) state.close(); else if (mcp.attempt) mcp.close(); else onBack() }} onRefresh={reload} />
-    {attempt ? <>
+    {attempt ? <AuthorizationProgress state={state} /> : mcp.attempt && mcp.selected ? <MCPDetails state={mcp} /> : <>
+      <Hint>{t('Connect accounts using the authorization methods provided by your plugins.')}</Hint>
+      {entries.map(entry => <Account key={entry.key} entry={entry} onDisconnect={() => { void state.disconnect(entry.key) }} busy={busy} onCancel={() => { void state.cancelKey(entry.key) }} onStart={method => { if (entry.inFlight && entry.attemptId) void state.open(entry.attemptId); else void state.start(entry.key, method) }} onView={() => { if (entry.attemptId) void state.open(entry.attemptId) }} />)}
+      {mcp.servers.map(server => <MCPAccount key={server.name} server={server} busy={busy} onStart={() => { void mcp.open(server) }} onView={() => mcp.resume(server)} />)}
+      {!entries.length && !mcp.servers.length && <Hint>{t('No account authorization methods are available.')}</Hint>}
+    </>}
+    <Feedback error={attempt ? state.error : mcp.attempt ? mcp.error : state.error || mcp.error} notice="" />
+  </>
+}
+export function AuthorizationProgress({ state, model = false }: { state: ReturnType<typeof useAuthorization>; model?: boolean }) {
+ const { t }=useLocale(), attempt=state.attempt!
+ const local=useLoopbackAuthorization(state,loopbackReceiver)
+ return <>
       <View style={a.status}><KeyRound size={19} color={muted} strokeWidth={1.6} /><Text style={s.meta}>{t(authorizationLabel[attempt.status])}</Text></View>
       {attempt.notices.filter(notice => notice.url !== local.authorizationUrl || !notice.url).map((notice, index) => <Panel key={index} style={a.panel}>
         <Text selectable style={a.message}>{t(notice.message)}</Text>
@@ -43,15 +54,9 @@ export function Authorizations({ connections, onBusyChange, onBack }: Pick<Scree
       {attempt.status === 'authorized' && <View style={a.status}><Check size={20} color={success} /><Text style={[s.body, { color: success, flex: 1 }]}>{t('Authorization is ready.')}</Text></View>}
       {(attempt.status === 'failed' || attempt.status === 'cancelled') && <Button primary label={t('Restart authorization')} disabled={state.busy} onPress={() => { void state.restart() }} />}
       <Hint error>{attempt.error ? t(attempt.error) : undefined}</Hint><Button label={t(attempt.status === 'running' ? 'Cancel authorization' : 'Done')} disabled={state.busy} onPress={() => { if (attempt.status === 'running') void state.cancel(); else state.close() }} />
-      {attempt.status === 'running' && <Hint>{t('Closing this panel keeps the authorization running. You can return to it from this plugin.')}</Hint>}
-    </> : mcp.attempt && mcp.selected ? <MCPDetails state={mcp} /> : <>
-      <Hint>{t('Connect accounts using the authorization methods provided by your plugins.')}</Hint>
-      {entries.map(entry => <Account key={entry.key} entry={entry} onDisconnect={() => { void state.disconnect(entry.key) }} busy={busy} onCancel={() => { void state.cancelKey(entry.key) }} onStart={method => { if (entry.inFlight && entry.attemptId) void state.open(entry.attemptId); else void state.start(entry.key, method) }} onView={() => { if (entry.attemptId) void state.open(entry.attemptId) }} />)}
-      {mcp.servers.map(server => <MCPAccount key={server.name} server={server} busy={busy} onStart={() => { void mcp.open(server) }} onView={() => mcp.resume(server)} />)}
-      {!entries.length && !mcp.servers.length && <Hint>{t('No account authorization methods are available.')}</Hint>}
-    </>}
-    <Feedback error={attempt ? state.error : mcp.attempt ? mcp.error : state.error || mcp.error} notice="" />
-  </>
+      {attempt.status === 'running' && <Hint>{t(model ? 'Closing this panel keeps authorization running. Return from model settings.' : 'Closing this panel keeps the authorization running. You can return to it from this plugin.')}</Hint>}
+
+ </>
 }
 function Account({ entry, busy, onStart, onCancel, onView, onDisconnect }: { entry: AuthorizationEntry; busy: boolean; onStart: (method: string) => void; onCancel: () => void; onView: () => void; onDisconnect: () => void }) {
   const { t } = useLocale(), [method, setMethod] = useState(entry.methods[0]?.id ?? '')

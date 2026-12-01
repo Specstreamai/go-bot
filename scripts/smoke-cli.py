@@ -2,10 +2,12 @@
 """Exercise the Compose deployment using real Docker Hosts and Redis."""
 
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -15,6 +17,21 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ""
 PROJECT = f"harness-smoke-{uuid.uuid4().hex[:8]}"
+HOST_FIELDS = {"desiredState", "hostId", "hostToken", "hostEndpoint"}
+SETTINGS_FIELDS = {"profile", "mainSessionId", "models", "sessionModels", "webSearch", "imageGeneration", "proactive"}
+
+
+class EmptyPluginCatalog(BaseHTTPRequestHandler):
+    """Keep lifecycle/settings smoke independent of public plugin downloads."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b"[]")
+
+    def log_message(self, *_):
+        pass
 
 
 def run(*args, env=None):
@@ -66,10 +83,17 @@ def main():
                         "ALIBABA_CLOUD_ACCESS_KEY_SECRET=literal$not_interpolated #fixture=1\n")
         profile.write_text(profile_text)
         profile.chmod(0o600)
+        market = ThreadingHTTPServer(("0.0.0.0", 0), EmptyPluginCatalog)
+        threading.Thread(target=market.serve_forever, daemon=True).start()
+        controller_image = os.environ.get("HARNESS_TEST_CONTROLLER_IMAGE", "ghcr.io/xyc999-ai/go-bot-controller:latest")
+        controller_command = ["serve", "--env-file", "/config/deployment.env", "--config", "/runtime.yaml",
+                              "--plugin-catalog", f"http://host.docker.internal:{market.server_port}/catalog.json"]
         ports = Path(directory) / "ports.yaml"
         ports.write_text(
             'services:\n'
             '  controller:\n'
+            f'    image: {json.dumps(controller_image)}\n'
+            f'    command: {json.dumps(controller_command)}\n'
             '    ports: !override ["127.0.0.1::8080"]\n'
             '  redis:\n'
             '    ports: !override ["127.0.0.1::6379"]\n'
@@ -80,6 +104,7 @@ def main():
         names = {}
         sessions = {}
         main_sessions = {}
+        model_selections = {}
 
         def compose(*args):
             return run("docker", "compose", "--project-directory", str(profile.parent), "-p", PROJECT,
@@ -90,7 +115,20 @@ def main():
 
         def record(user):
             raw = compose("exec", "-T", "redis", "redis-cli", "--json", "HGETALL", f"user:{user}")
-            return {key: value for key, value in json.loads(raw).items() if value != ""}
+            fields = json.loads(raw)
+            assert set(fields) <= HOST_FIELDS, "Redis retained Host-owned settings"
+            return {key: value for key, value in fields.items() if value != ""}
+
+        def account_settings(user):
+            return json.loads(run("docker", "exec", names[user], "cat", "/root/harness/.dsh/storages/account.json"))
+
+        def saved_settings(user):
+            # Plugin preparation is asynchronous and has its own integration tests.
+            return {key: value for key, value in account_settings(user).items() if key in SETTINGS_FIELDS}
+
+        def credentials(user):
+            return json.loads(run("docker", "exec", names[user], "python3", "-c",
+                                  "import json,yaml;print(json.dumps(yaml.safe_load(open('/root/harness/.dsh/.credentials.yaml'))))"))["records"]
 
         try:
             compose("up", "-d", "--no-build", "--pull", "never", "--wait")
@@ -108,17 +146,18 @@ def main():
                 call("POST", "/v1/accounts", payload=payload, expected=409)
                 assert redis("TYPE", f"user:{account}") == "hash"
                 created = record(account)
-                assert created["desiredState"] == "stopped"
-                main_sessions[account] = created["mainSessionId"]
-                uuid.UUID(main_sessions[account])
-                defaults = json.loads(created["plugins"])["packages"]
-                assert set(defaults) == {"@go-bot/plugin-officecli", "@go-bot/plugin-agent-browser"}
-                assert all(package["enabled"] for package in defaults.values())
+                assert created == {"desiredState": "stopped"}
                 assert redis("TTL", f"user:{account}") == "-1"
+                started = call("POST", "/v1/host/start", account)
+                main_sessions[account] = started["mainSessionId"]
+                uuid.UUID(main_sessions[account])
                 assert call("POST", "/v1/host/start", account) == {"mainSessionId": main_sessions[account]}
                 state = call("GET", "/v1/host", account)
                 assert state["status"] == "ready"
                 names[account] = f"go-bot-{state['hostId']}"
+                initial = account_settings(account)
+                assert initial["profile"] == {"userId": account}
+                assert initial["mainSessionId"] == main_sessions[account]
                 port = run("docker", "port", names[account], "8080/tcp").rsplit(":", 1)[-1]
                 saved = record(account)
                 assert saved["hostEndpoint"] == f"http://host.docker.internal:{port}"
@@ -131,12 +170,17 @@ def main():
                 assert next(row for row in rows if row["sessionId"] == main_sessions[account])["isMain"]
                 selection = call("GET", f"/v1/sessions/{sessions[account]}/model", account)
                 assert selection["selection"] == {"endpointId": endpoint["endpointId"], "modelId": account}
+                model_selections[account] = selection["selection"]
                 configured = call("GET", "/v1/settings/models", account)["endpoints"][endpoint["endpointId"]]
                 assert "apiKey" not in configured and configured["hasApiKey"]
-                fields = record(account)
-                assert json.loads(fields["llm"])["endpoints"][endpoint["endpointId"]]["apiKey"] == model["apiKey"]
-                assert json.loads(fields["sessionModels"]) == {sessions[account]: selection["selection"]}
-                assert fields["modelRevision"] == "2"
+                persisted = account_settings(account)
+                saved_endpoint = persisted["models"]["endpoints"][endpoint["endpointId"]]
+                assert saved_endpoint["baseUrl"] == model["baseUrl"]
+                assert saved_endpoint["models"] == model["models"]
+                assert model["apiKey"] not in json.dumps(persisted)
+                assert credentials(account)[saved_endpoint["credentialKey"]] == {"kind": "api-key", "key": model["apiKey"]}
+                assert persisted["sessionModels"] == {sessions[account]: selection["selection"]}
+                record(account)
             assert sessions[alice] != sessions[bob]
             call("GET", f"/v1/sessions/{sessions[alice]}", bob, expected=404)
             search = {"provider": "deepseek", "apiKey": "fixture-search"}
@@ -147,11 +191,18 @@ def main():
                 provider = settings["provider"]
                 assert view["provider"] == provider and view["entries"][provider]["hasApiKey"]
                 assert "apiKey" not in view["entries"][provider]
-                assert json.loads(record(bob)[field]) == {
-                    "provider": provider,
-                    "entries": {provider: {key: value for key, value in settings.items() if key != "provider"}},
+                persisted = account_settings(bob)
+                saved_provider = persisted[field]
+                assert saved_provider["provider"] == provider
+                entry = saved_provider["entries"][provider]
+                assert {key: value for key, value in entry.items() if key != "credentialKey"} == {
+                    key: value for key, value in settings.items() if key not in {"provider", "apiKey"}
                 }
-                assert field not in record(alice)
+                assert settings["apiKey"] not in json.dumps(persisted)
+                assert credentials(bob)[entry["credentialKey"]] == {"kind": "api-key", "key": settings["apiKey"]}
+                assert not account_settings(alice)[field].get("entries")
+                record(alice)
+                record(bob)
             assert set(redis("KEYS", "*").splitlines()) == {f"user:{alice}", f"user:{bob}"}
             assert names[alice] != names[bob]
             host_ports = {
@@ -172,6 +223,8 @@ def main():
                 assert "com.docker.compose.project" not in metadata["Config"]["Labels"]
             old_bob = record(bob)
             old_alice = record(alice)
+            settings_before = {account: saved_settings(account) for account in (alice, bob)}
+            credentials_before = {account: credentials(account) for account in (alice, bob)}
             call("GET", f"/v1/hosts/{old_alice['hostId']}", bob, expected=404)
 
             # Recreate Controller while the Host containers keep running.
@@ -182,6 +235,7 @@ def main():
             assert {row["sessionId"] for row in rows} == {sessions[alice], main_sessions[alice]}
             assert call("POST", "/v1/host/start", alice) == {"mainSessionId": main_sessions[alice]}
             assert record(alice)["hostId"] == old_alice["hostId"]
+            assert saved_settings(alice) == settings_before[alice]
 
             compose("stop", "controller")
             compose("restart", "redis")
@@ -192,7 +246,8 @@ def main():
             assert record(bob) == old_bob
             assert call("GET", "/v1/host", bob)["status"] == "ready"
             selection = call("GET", f"/v1/sessions/{sessions[bob]}/model", bob)["selection"]
-            assert selection == json.loads(old_bob["sessionModels"])[sessions[bob]]
+            assert selection == model_selections[bob]
+            assert saved_settings(bob) == settings_before[bob]
             call("POST", "/v1/host/stop", bob, expected=204)
             assert call("GET", "/v1/host", bob)["status"] == "stopped"
             stopped_bob = record(bob)
@@ -205,14 +260,21 @@ def main():
                 released = record(account)
                 assert released["desiredState"] == "stopped"
                 assert {"hostId", "hostToken", "hostEndpoint"}.isdisjoint(released)
-                settings_fields = {"mainSessionId", "plugins", "llm", "sessionModels", "modelRevision", "webSearch", "imageGeneration"}
-                before = old_bob if account == bob else old_alice
-                assert {key: value for key, value in released.items() if key in settings_fields} == {
-                    key: value for key, value in before.items() if key in settings_fields
-                }
+                assert released == {"desiredState": "stopped"}
                 call("GET", f"/v1/hosts/{host_id}", account, expected=404)
+                # Replacing the container must retain Host settings and credentials.
+                assert call("POST", "/v1/host/start", account) == {"mainSessionId": main_sessions[account]}
+                replacement = record(account)
+                assert replacement["hostId"] != host_id
+                names[account] = f"go-bot-{replacement['hostId']}"
+                assert saved_settings(account) == settings_before[account]
+                assert credentials(account) == credentials_before[account]
+                selection = call("GET", f"/v1/sessions/{sessions[account]}/model", account)["selection"]
+                assert selection == model_selections[account]
+                call("DELETE", "/v1/host/instance", account, expected=204)
+                assert record(account) == {"desiredState": "stopped"}
             assert redis("DBSIZE") == "2"
-            print("Compose smoke passed: account Hashes, isolated Hosts, Redis restart, stop and release.")
+            print("Compose smoke passed: lifecycle-only Redis, Host settings and credentials, isolated accounts, restarts and container replacement.")
         except Exception:
             print(compose("logs", "--tail", "25", "controller"))
             raise
@@ -231,6 +293,8 @@ def main():
             for account in (alice, bob):
                 subprocess.run(["docker", "volume", "rm", f"go-bot-{account}-data"], capture_output=True, check=False)
             compose("down", "--volumes", "--remove-orphans")
+            market.shutdown()
+            market.server_close()
 
 
 if __name__ == "__main__":

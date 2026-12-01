@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, writeFile, rm, realpath, rename, symlink, lstat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isAbsolute, join, relative, dirname } from 'node:path'
 import semver from 'semver'
 import { createRequire } from 'node:module'
@@ -189,7 +189,7 @@ export class Packages {
     await symlink(await realpath(sharedCordis),link,'dir')
   }
 
-  async install(name,source,{scripts=true,builds=[]}={}){
+  async install(name,source,{scripts=true,builds=[],rebuild=false}={}){
     validateSource(name,source,{fixed:true})
     if(name===hostSDKName)throw new RuntimeError('INVALID_PACKAGE','The Host supplies its own plugin SDK')
     await mkdir(this.directory,{recursive:true,mode:0o700})
@@ -199,23 +199,26 @@ export class Packages {
     // name. Root and transitive imports resolve the same supported API.
     const sdkSpec='file:'+hostSDKPath
     prior.dependencies={...(prior.dependencies??{}),[hostSDKName]:sdkSpec}
-    prior.pnpm={...(prior.pnpm??{}),overrides:{...(prior.pnpm?.overrides??{}),[hostSDKName]:sdkSpec}}
+    const previousOverrides=prior.pnpm?.overrides??{}
+    if(prior.pnpm){
+      delete prior.pnpm.overrides
+      if(!Object.keys(prior.pnpm).length)delete prior.pnpm
+    }
 
     await atomic(join(this.directory,'package.json'),JSON.stringify(prior,null,2)+'\n')
+    const [buildText,overrideText]=await Promise.all([
+      this.#run(['config','get','allowBuilds','--json'],source),
+      this.#run(['config','get','overrides','--json'],source),
+    ])
+    const configured=text=>text.trim()&&text.trim()!=='undefined'?JSON.parse(text):{}
+    const allowBuilds=Object.fromEntries(Object.entries(configured(buildText)??{}).filter(([,value])=>typeof value==='boolean'))
+    const overrides={...previousOverrides,...configured(overrideText),[hostSDKName]:sdkSpec}
     const previous=prior.goBotSources?.[name]
-    if(prior.dependencies?.[name] && (source.type==='directory'||previous?.type!==source.type||previous?.spec!==source.spec||previous?.registry!==source.registry)){
-      // pnpm may retain the old file dependency resolution while updating its
-      // specifier. Remove that importer's old edge before resolving a new one.
-      await this.#run(['--config.ignore-scripts=true','--config.ignore-pnpmfile=true','remove','--reporter=silent','--',name],source)
-    }
     const local = source.type==='directory'
     const spec=source.type==='registry'?source.spec:local?name+'@file:'+packageDirectory(source):name+'@'+source.spec
     if (scripts) {
       // Use pnpm's native per-resolution script policy. The reviewed catalog
       // supplies build permissions; public clients cannot grant them.
-      const text = await this.#run(['config','get','allowBuilds','--json'], source)
-      const existing = text.trim() && text.trim() !== 'undefined' ? JSON.parse(text) : {}
-      const allowBuilds = Object.fromEntries(Object.entries(existing ?? {}).filter(([, value]) => typeof value === 'boolean'))
       for (const build of builds) {
         if (build === name) {
           if (local) allowBuilds[name+'@file:'+relative(await realpath(this.directory),packageDirectory(source))] = true
@@ -228,11 +231,19 @@ export class Packages {
           allowBuilds[build] = true
         }
       }
-      await atomic(join(this.directory,'pnpm-workspace.yaml'), JSON.stringify({packages:['.'],autoInstallPeers:false,strictDepBuilds:true,sideEffectsCache:false,allowBuilds},null,2)+'\n')
+    }
+    await atomic(join(this.directory,'pnpm-workspace.yaml'), JSON.stringify({packages:['.'],autoInstallPeers:false,strictDepBuilds:true,sideEffectsCache:false,overrides,allowBuilds},null,2)+'\n')
+    if(prior.dependencies?.[name] && (source.type==='directory'||previous?.type!==source.type||previous?.spec!==source.spec||previous?.registry!==source.registry)){
+      // pnpm may retain the old file dependency resolution while updating its
+      // specifier. Remove that importer's old edge before resolving a new one.
+      await this.#run(['--config.ignore-scripts=true','--config.ignore-pnpmfile=true','remove','--reporter=silent','--',name],source)
     }
     await this.#framework()
     await this.#run(['add','--save-exact','--ignore-pnpmfile',...scripts?[]:['--ignore-scripts'],'--reporter=append-only','--',spec],source)
     await this.#framework()
+    if(rebuild && prior.dependencies?.[name] && previous?.type===source.type && previous?.spec===source.spec && previous?.registry===source.registry){
+      await this.#run(['rebuild','--',name],source)
+    }
     const {manifest:installed}=await readManifest(this.directory,name,{checkCompatibility:true})
     const updated=await manifest(this.directory)
     updated.goBotSources={...(updated.goBotSources??{}),[name]:source}
@@ -244,6 +255,20 @@ export class Packages {
     if(!packageName.test(name)||name===hostSDKName)throw new RuntimeError('INVALID_PACKAGE','Invalid plugin package name')
     await this.#run(['--config.ignore-scripts=true','--config.ignore-pnpmfile=true','remove','--reporter=silent','--',name],{type:'registry',spec:name})
     return {name,removed:true}
+  }
+
+  async check(name){
+    await this.#framework()
+    const {root,manifest:pkg,entry}=await readManifest(this.directory,name,{checkCompatibility:true})
+    await import(pathToFileURL(entry).href)
+    if(['preinstall','install','postinstall'].some(key=>pkg.scripts?.[key]) && !pkg.scripts?.['go-bot:check']){
+      throw new RuntimeError('PACKAGE_CHECK_REQUIRED','This plugin needs a local installation check before it can be restored')
+    }
+    if(pkg.scripts?.['go-bot:check']){
+      await command('npm',['--ignore-scripts','run','go-bot:check'],{directory:root,signal:this.signal})
+    }
+    const data=await manifest(this.directory)
+    return {...information(name,data.goBotSources?.[name]??{type:'installed',spec:data.dependencies?.[name]??name},pkg),present:true}
   }
 
   async installed(){

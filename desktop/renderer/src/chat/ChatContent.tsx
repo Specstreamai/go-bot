@@ -1,3 +1,4 @@
+import { SpaceCard } from '../../../../frontend/src/spaces/SpaceCard'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useLocale } from '../locale'
 import { Check, ChevronLeft, ChevronRight, CircleAlert, Download, Image as Picture, LoaderCircle, RotateCcw, Terminal, Wrench, X } from 'lucide-react'
@@ -11,7 +12,7 @@ import { groupDisplayBlocks, messageBlocksForDisplay, messageText, type ChatImag
 
 type SessionAddress = { userId: string; sessionId?: string }
 
-export function MessageBubble({ message, tools, ...address }: SessionAddress & { message: Message; tools: Transcript['toolResults'] }) {
+export function MessageBubble({ message, tools, onOpenSpace, ...address }: SessionAddress & { message: Message; tools: Transcript['toolResults']; onOpenSpace: (id: string) => void }) {
   const { t } = useLocale()
   if (message.role === 'notice') return <p className="chat-status">{t(messageText(message))}</p>
   const isAssistant = message.role === 'assistant'
@@ -21,6 +22,8 @@ export function MessageBubble({ message, tools, ...address }: SessionAddress & {
       <div className={isAssistant ? 'message-blocks markdown' : 'message-blocks'}>
         {groupDisplayBlocks(messageBlocksForDisplay(message), tools).map(block => {
           switch (block.type) {
+            case 'space':
+              return <SpaceCard key={block.id} space={block.space} onOpen={onOpenSpace} t={t} />
             case 'text':
               return isAssistant ? <MarkdownText key={block.id} text={block.text} /> : <div key={block.id}>{block.text}</div>
             case 'tool':
@@ -50,7 +53,7 @@ const toolLabels: Record<string, string> = {
   readimage: 'View images', generateimage: 'Generate image',
   bash: 'Run command', shell: 'Run command', shellexecute: 'Run command',
   web_search: 'Search the web', web_fetch: 'Open web page',
-  present: 'Present files', skill: 'Load skill',
+  showspace: 'Show space', present: 'Present files', skill: 'Load skill',
   schedule_create: 'Create scheduled task', schedule_list: 'List scheduled tasks',
   schedule_view: 'View scheduled task', schedule_edit: 'Edit scheduled task',
 }

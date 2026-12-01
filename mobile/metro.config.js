@@ -12,4 +12,12 @@ config.resolver.extraNodeModules = {
   // must resolve the native registry from this app, just like shared hooks.
   'react-native': path.resolve(__dirname, 'node_modules/react-native'),
 }
+// Shared Web hooks and symlinked worktrees must use the native renderer's React.
+// extraNodeModules is only a fallback and does not override a nearby Web React.
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName === 'react' || moduleName.startsWith('react/')) {
+    return { type: 'sourceFile', filePath: require.resolve(moduleName, { paths: [__dirname] }) }
+  }
+  return context.resolveRequest(context, moduleName, platform)
+}
 module.exports = config

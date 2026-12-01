@@ -25,9 +25,10 @@ type Config struct {
 }
 
 type Endpoint struct {
-	BaseURL  string       `json:"baseUrl"`
-	APIKey   string       `json:"apiKey"`
-	Protocol llm.Protocol `json:"protocol"`
+	ChatGPTPlan bool         `json:"-"`
+	BaseURL     string       `json:"baseUrl"`
+	APIKey      string       `json:"apiKey"`
+	Protocol    llm.Protocol `json:"protocol"`
 }
 
 // DefaultModelID is used when a Host deployment supplies an endpoint and
@@ -134,10 +135,10 @@ func (m Model) adapter(ctx context.Context) (agent.LLMAdapter, context.Context, 
 		return agent.LLMAdapter{}, nil, errors.New("Host model transport is unavailable")
 	}
 	endpoint := m.Config.Endpoints[route.Provider]
-	client, err := llm.NewClientWithHTTPAndIdleTimeout(llm.Endpoint{BaseURL: endpoint.BaseURL, APIKey: endpoint.APIKey}, route.Model,
+	client, err := llm.NewClientWithHTTPAndIdleTimeout(llm.Endpoint{BaseURL: endpoint.BaseURL, APIKey: endpoint.APIKey, ChatGPTPlan: endpoint.ChatGPTPlan}, route.Model,
 		&http.Client{Transport: m.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, 5*time.Minute)
 	if err != nil {
 		return agent.LLMAdapter{}, nil, err
 	}
-	return agent.LLMAdapter{EndpointURL: strings.TrimRight(endpoint.BaseURL, "/"), Transport: client, Protocol: endpoint.Protocol, Images: m.Images, ImageAccessPath: m.ImageAccessPath, ImageInputEnabled: true}, ctx, nil
+	return agent.LLMAdapter{PreserveResponsesReplay: endpoint.ChatGPTPlan, EndpointURL: strings.TrimRight(endpoint.BaseURL, "/"), Transport: client, Protocol: endpoint.Protocol, Images: m.Images, ImageAccessPath: m.ImageAccessPath, ImageInputEnabled: true}, ctx, nil
 }

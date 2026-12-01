@@ -177,3 +177,49 @@ test('user attachments retain mixed upload order before text; assistant interlea
   const assistant = { ...message, role: 'assistant' as const }
   assert.equal(messageBlocksForDisplay(assistant), assistant.blocks)
 })
+
+
+test('only model billing failures replace the generic failure notice in live events and history', () => {
+  for (const [kind, code, expected] of [
+    ['error', 'AI_BILLING_OR_QUOTA_EXHAUSTED', 'Insufficient model service balance.'],
+    ['error', 'RATE_LIMIT', 'The agent could not finish its reply.'],
+    ['error', 'AI_PERMISSION_DENIED', 'The agent could not finish its reply.'],
+    ['error', 'AI_UNKNOWN', 'The agent could not finish its reply.'],
+    ['error', undefined, 'The agent could not finish its reply.'],
+    ['interrupted', undefined, 'The reply was interrupted.'],
+    ['aborted', undefined, 'The reply was interrupted.'],
+  ]) {
+    const start = { seq: 1, type: 'turn/start', data: { turn: 1 } }
+    const end = { seq: 2, type: 'turn/end', data: { turn: 1, reason: { kind, ...(code ? { error: { code } } : {}) } } }
+    const history = [start, end].reduce(applySessionEvent, emptyTranscript())
+    const live = [start, end].reduce((state, event) => applyStreamEvent(state, 'session', event), emptyTranscript())
+    assert.deepEqual(live, history)
+    assert.equal(history.activeTurn, null)
+    assert.deepEqual(history.messages.map(messageText), [expected])
+  }
+})
+
+
+test('showspace restores a single card from durable tool metadata without a second tool tile', () => {
+  const card = { id: 'space-id' }
+  const messages = { seq: 1, type: 'assistant/message', data: { turn: 1, message: { id: 'reply', blocks: [
+    { id: 'before', type: 'text', text: 'Updated it.' },
+    { id: 'show', type: 'tool', name: 'showspace', callId: 'show-call' },
+    { id: 'after', type: 'text', text: 'Open it here.' },
+  ] } } }
+  const result = { seq: 2, type: 'tool/result', data: { callId: 'show-call', status: 'succeeded', space: card } }
+  const live = applySessionEvent(applySessionEvent(emptyTranscript(), messages), result)
+  const replay = [messages, result].reduce(applySessionEvent, emptyTranscript())
+  assert.deepEqual(live, replay)
+  assert.deepEqual(groupDisplayBlocks(replay.messages[0].blocks, replay.toolResults).map(b => b.type), ['text', 'space', 'text'])
+  const shown = groupDisplayBlocks(replay.messages[0].blocks, replay.toolResults)[1]
+  assert.equal(shown.type, 'space')
+  if (shown.type === 'space') assert.deepEqual(shown.space, card)
+  assert.equal(groupDisplayBlocks(replay.messages[0].blocks, {}).filter(b => b.type === 'space').length, 0)
+})
+
+test('showspace has no pending tool tile; failed calls remain visible', () => {
+  const block = { id: 'show', type: 'tool' as const, name: 'showspace', callId: 'call' }
+  assert.deepEqual(groupDisplayBlocks([block], {}), [])
+  assert.deepEqual(groupDisplayBlocks([block], { call: { status: 'failed' } }), [block])
+})

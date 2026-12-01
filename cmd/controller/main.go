@@ -84,6 +84,10 @@ func run() error {
 	user := flags.String("user", "", "account name for a Host command")
 	pluginCatalog := flags.String("plugin-catalog", catalog.DefaultURL, "reviewed remote plugin catalog URL")
 	webDevOrigin := flags.String("web-dev-origin", "", "optional loopback Vite development origin")
+	applyMigration := flags.Bool("apply", false, "apply offline account settings migration")
+	allUsers := flags.Bool("all", false, "migrate every account")
+	dryRun := flags.Bool("dry-run", false, "validate migration without writes")
+	nasRoot := flags.String("nas-root", "", "existing NAS /go-bot mount for maintenance")
 	printRuntime := flags.Bool("print-runtime", false, "print validated runtime and image")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -108,6 +112,19 @@ func run() error {
 			fmt.Println("Configuration and required credentials: OK")
 		}
 		return nil
+	}
+	if command == "migrate-user-settings" {
+		if *dryRun && *applyMigration {
+			return errors.New("choose --dry-run or --apply")
+		}
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		store, err := controller.OpenRedis(ctx, controller.RedisAddress())
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		return store.MigrateUserSettings(ctx, c, controller.MigrationOptions{User: *user, All: *allUsers, Apply: *applyMigration, NASRoot: *nasRoot, Output: os.Stdout})
 	}
 	if command != "serve" && command != "doctor" {
 		return errors.New("usage: controller serve|check|doctor|host")
@@ -148,6 +165,9 @@ func run() error {
 		return fmt.Errorf("connect to Redis: %w", err)
 	}
 	defer store.Close()
+	if err := store.RequireMigrated(ctx); err != nil {
+		return err
+	}
 	manager := controller.New(c, driver, store)
 	manager.Catalog.URL = *pluginCatalog
 	server := &http.Server{

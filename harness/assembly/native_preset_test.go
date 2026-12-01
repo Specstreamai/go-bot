@@ -121,7 +121,7 @@ func TestScheduleCreationCapturesEffectivePresetAfterBlankSelection(t *testing.T
 
 func TestPresetCanSuppressMemoryInjectionAndRuntimeFetchWithoutRemovingMemoryTool(t *testing.T) {
 	include := false
-	f, id, m := presetFixture(t, agentpreset.Definition{ID: "focused", Persona: agentpreset.PersonaSpec{IncludeRuntimeContext: &include}, PromptSections: agentpreset.Selection{DenySources: []agentpreset.SourceRef{"builtin:memory"}}})
+	f, id, m := presetFixture(t, agentpreset.Definition{ID: "focused", Persona: agentpreset.PersonaSpec{IncludeRuntimeContext: &include}, RuntimeSources: agentpreset.Selection{DenySources: []agentpreset.SourceRef{"builtin:memory"}}, PromptSections: agentpreset.Selection{DenySources: []agentpreset.SourceRef{"builtin:memory"}}})
 	f.Memory = memory.NewStore(t.TempDir())
 	if _, err := f.Memory.Apply("user", []memory.Operation{{Action: "add", Content: "Private saved preference."}}); err != nil {
 		t.Fatal(err)
@@ -213,11 +213,11 @@ func TestPresetBindingKeepsDefinitionButRefreshesMemoryAndPluginTools(t *testing
 		if !slices.Contains(names, expected) || slices.Contains(names, "present") || slices.Contains(names, "plugin-hidden") {
 			t.Fatalf("step %d tools=%v", i, names)
 		}
-		if !strings.Contains(m.prompts[i], "Research for alice.") || !strings.Contains(m.prompts[i], "Prefers Chinese.") || strings.Contains(m.prompts[i], "Replacement identity.") {
+		if !strings.Contains(m.prompts[i], "Research for alice.") || !strings.Contains(memoryRuntimeText(m.messages[i]), "Prefers Chinese.") || strings.Contains(m.prompts[i], "Replacement identity.") {
 			t.Fatal("binding identity or memory was lost", m.prompts[i])
 		}
 	}
-	if !strings.Contains(m.prompts[1], "The archive is in the new directory.") {
+	if !strings.Contains(memoryRuntimeText(m.messages[1]), "The archive is in the new directory.") {
 		t.Fatal("memory was frozen at binding")
 	}
 	nextFactory := f

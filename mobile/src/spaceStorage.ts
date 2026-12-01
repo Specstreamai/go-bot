@@ -1,0 +1,18 @@
+import { Directory, File, Paths } from 'expo-file-system'
+import { sha256 } from 'js-sha256'
+import type { SpaceStorage, StoredSpace } from '../../frontend/src/spaces/cache'
+
+export function mobileSpaceStorage(account: string): SpaceStorage {
+  const root = new Directory(Paths.document, 'space-cache', sha256(account))
+  return {
+    async read(id) {
+      const file = new File(root, encodeURIComponent(id) + '.json')
+      return file.exists ? JSON.parse(await file.text()) as StoredSpace : undefined
+    },
+    async write(id, value) {
+      root.create({ intermediates: true, idempotent: true })
+      const file = new File(root, encodeURIComponent(id) + '.json')
+      file.write(JSON.stringify(value))
+    },
+  }
+}

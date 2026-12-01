@@ -1,0 +1,138 @@
+import { useCachedSpace, useSpaceCache } from './cacheContext'
+import { SpaceDocument } from './SpaceDocument'
+import { SpaceManager, ActionRunNotice } from './SpaceManager'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, Archive, BookOpen, Briefcase, Check, Ellipsis, Eye, EyeOff, HeartPulse, Layers2, LayoutDashboard, Map, MessageCircle, Pin, RefreshCw, Search, ShoppingCart, SlidersHorizontal, ChessKnight, Wallet } from 'lucide-react'
+import { spacePath, type SpaceRequest, type SpaceRow, type SpaceRelease } from './bridge'
+import { spaceIconName } from './icons'
+import './spaces.css'
+
+const spaceIcons = { book: BookOpen, cart: ShoppingCart, dashboard: LayoutDashboard, layers: Layers2, map: Map, chess: ChessKnight, briefcase: Briefcase, wallet: Wallet, heart: HeartPulse }
+type Props = {
+  request: SpaceRequest
+  onChat: (id: string) => void
+  onCreate?: () => void
+  headerActions?: ReactNode
+  t: (text: string) => string
+  selectedId?: string
+  onSelect: (id?: string) => void
+}
+export function Spaces({ request, onChat, onCreate, headerActions, t, selectedId: selected, onSelect: setSelected }: Props) {
+  const [rows, setRows] = useState<SpaceRow[]>([]), [error, setError] = useState(''), [all, setAll] = useState(false), [query, setQuery] = useState('')
+  const [manage, setManage] = useState(false), [preview, setPreview] = useState<string>()
+  const [busy, setBusy] = useState(false), [refresh, setRefresh] = useState(0), [loading, setLoading] = useState(true)
+  const cache = useSpaceCache()
+  const [, redraw] = useState(0)
+  useEffect(() => {
+    if (!selected) return
+    const unsubscribe = cache.subscribe(selected, () => redraw(n => n + 1))
+    void cache.ensure(selected).catch(() => {})
+    return unsubscribe
+  }, [cache, selected])
+  const actions = useRef<HTMLDetailsElement>(null)
+  useEffect(() => { setManage(false); setPreview(undefined); if (actions.current) actions.current.open = false }, [selected])
+  useEffect(() => {
+    let live = true
+    async function load() {
+      try {
+        const result = await request<SpaceRow[]>('/v1/spaces')
+        if (live) { setRows(result); setError('') }
+      } catch { if (live) setError('Could not load spaces.') }
+      finally { if (live) setLoading(false) }
+    }
+    void load()
+    const timer = setInterval(load, 10000)
+    return () => { live = false; clearInterval(timer) }
+  }, [request, refresh])
+  useEffect(() => {
+    const outside = (event: PointerEvent) => { if (actions.current && !actions.current.contains(event.target as Node)) actions.current.open = false }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [])
+  const chosen = selected ? cache.get(selected).view?.space ?? rows.find(row => row.id === selected) : undefined
+  const visible = rows.filter(row => (all || (!row.archived && !row.hidden && row.visibleNow !== false)) && row.title.toLocaleLowerCase().includes(query.toLocaleLowerCase().trim()))
+  async function update(row: SpaceRow, changes: Partial<SpaceRow>) {
+    if (actions.current) actions.current.open = false
+    setBusy(true)
+    try {
+      const next = await request<SpaceRow>(spacePath(row.id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...row, ...changes }) })
+      setRows(items => items.map(item => item.id === next.id ? next : item))
+      void cache.refresh(row.id).catch(() => {})
+      setRefresh(value => value + 1)
+      if (changes.archived) setSelected(undefined)
+    } catch { setError('Could not update. Please retry.') }
+    finally { setBusy(false) }
+  }
+  return <div className={'spaces-workspace' + (selected ? ' space-is-open' : '')}>
+    <aside className="spaces-catalog" aria-label={t('Spaces')}>
+      <div className="spaces-heading"><h2>{t('Spaces')}</h2><button type="button" className="icon-button" aria-label={t('Reload')} title={t('Reload')} onClick={() => { setRefresh(value => value + 1); if (selected) void cache.refresh(selected).catch(() => {}) }}><RefreshCw size={16} /></button></div>
+      <label className="spaces-search"><Search size={15} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder={t('Search spaces')} aria-label={t('Search spaces')} /></label>
+      <div className="spaces-list" aria-busy={loading}>
+        {visible.map(row => {
+          const Icon = spaceIcons[spaceIconName(row.type)]
+          return <button type="button" className="space-entry" key={row.id} aria-current={selected === row.id ? 'page' : undefined} onClick={() => setSelected(row.id)}>
+            <Icon size={19} strokeWidth={1.65} /><span className="space-entry-label">{row.title}</span>
+            {row.archived ? <Archive size={12} className="space-entry-status" aria-label={t('Archived')} /> : row.hidden ? <EyeOff size={12} className="space-entry-status" aria-label={t('Hidden')} /> : row.pinned ? <Pin size={12} className="space-entry-status" aria-label={t('Pinned')} /> : !row.revision ? <span className="space-entry-status">{t('Draft')}</span> : null}
+          </button>
+        })}
+        {loading && !rows.length && <p className="spaces-list-note">{t('Loading…')}</p>}
+        {!loading && !visible.length && <p className="spaces-list-note">{t(rows.length ? 'No matching spaces.' : 'No spaces yet.')}</p>}
+        {error && <p className="spaces-list-note feedback" role="alert">{t(error)} <button type="button" onClick={() => setRefresh(value => value + 1)}>{t('Retry')}</button></p>}
+      </div>
+      <div className="spaces-catalog-footer"><button type="button" aria-pressed={all} onClick={() => setAll(value => !value)}><EyeOff size={15} /><span>{t('Show hidden and archived')}</span>{all && <Check size={14} />}</button></div>
+    </aside>
+    <section className="space-content" aria-label={chosen?.title || t('Spaces')}>
+      <header className="space-toolbar">
+        {chosen ? <>
+          <button type="button" className="icon-button space-catalog-back" aria-label={t('Back')} onClick={() => setSelected(undefined)}><ArrowLeft size={18} /></button>
+          <div className="space-toolbar-title"><Layers2 size={17} /><strong>{chosen.title}</strong>{!chosen.revision && <span>{t('Draft')}</span>}</div>
+          <button type="button" className="space-manage-toggle" aria-pressed={manage} onClick={() => { setManage(value => !value); setPreview(undefined) }}><SlidersHorizontal size={15} />{t(manage ? 'Use space' : 'Manage space')}</button>
+          <details className="space-actions" ref={actions} onKeyDown={event => { if (event.key === 'Escape' && actions.current) { actions.current.open = false; actions.current.querySelector('summary')?.focus() } }}>
+            <summary role="button" className="icon-button" aria-label={t('Space actions')} title={t('Space actions')}><Ellipsis size={20} /></summary>
+            <div className="space-actions-menu">
+              <button type="button" disabled={busy} onClick={() => void update(chosen, { pinned: !chosen.pinned })}><Pin size={16} />{t(chosen.pinned ? 'Unpin' : 'Pin')}</button>
+              <button type="button" disabled={busy} onClick={() => void update(chosen, { hidden: !chosen.hidden })}>{chosen.hidden ? <Eye size={16} /> : <EyeOff size={16} />}{t(chosen.hidden ? 'Show' : 'Hide')}</button>
+              {chosen.sessionId && <button type="button" onClick={() => onChat(chosen.sessionId)}><MessageCircle size={16} />{t('Edit in chat')}</button>}
+              <button type="button" disabled={busy} onClick={() => void update(chosen, { archived: !chosen.archived })}><Archive size={16} />{t(chosen.archived ? 'Restore' : 'Archive')}</button>
+            </div>
+          </details>
+        </> : <div className="space-toolbar-title"><Layers2 size={17} /><strong>{t('Spaces')}</strong></div>}
+        {headerActions && <div className="workspace-header-actions">{headerActions}</div>}
+      </header>
+      {chosen ? <div key={chosen.id} className="space-view">
+        {!chosen.archived && <ActionRunNotice id={chosen.id} request={request} t={t} onManage={() => { setManage(true); setPreview(undefined) }} />}
+        {preview ? <>
+          <div className="space-preview-note">{t('Read-only preview')} <button type="button" onClick={() => { setPreview(undefined); setManage(true) }}>{t('Back')}</button></div>
+          <SpaceFrame key={preview} id={chosen.id} title={chosen.title} request={request} t={t} buildId={preview} />
+        </> : manage && !chosen.archived ? <SpaceManager row={chosen} request={request} t={t} onPreview={id => { setPreview(id); setManage(false) }} onChat={onChat} onChanged={() => { setRefresh(value => value + 1); void cache.refresh(chosen.id).catch(() => {}) }} />
+          : chosen.archived ? <p className="spaces-state-note">{t('Restore this space to use it.')}</p>
+          : chosen.revision ? <SpaceFrame key={chosen.id + ':' + chosen.revision} id={chosen.id} title={chosen.title} request={request} t={t} />
+          : <p className="spaces-state-note">{t('This space is waiting for its first publication.')}</p>}
+      </div> : <div className="spaces-welcome"><div className="spaces-welcome-mark"><Layers2 size={29} strokeWidth={1.2} /></div><h1>{t('A place for your everyday things')}</h1><p>{t('Choose a space, or ask Go Bot to create one in chat.')}</p>{onCreate && <button type="button" className="primary-button" onClick={onCreate}><MessageCircle size={16} />{t('Create in chat')}</button>}</div>}
+    </section>
+  </div>
+}
+function BuildFrame({ id, title, request, t, buildId }: { id: string; title: string; request: SpaceRequest; t: Props['t']; buildId?: string }) {
+  const [html, setHTML] = useState(''), [error, setError] = useState(false)
+  useEffect(() => {
+    let live = true
+    setHTML(''); setError(false)
+    void request<SpaceRelease>(spacePath(id) + '/builds/' + encodeURIComponent(buildId!)).then(
+      release => { if (live) setHTML(release.html) },
+      () => { if (live) setError(true) },
+    )
+    return () => { live = false }
+  }, [id, request, buildId])
+  if (error) return <p role="alert">{t('Could not open space.')}</p>
+  return html ? <SpaceDocument id={id} title={title} html={html} request={request} readOnly /> : <p>{t('Loading…')}</p>
+}
+
+export function SpaceFrame(props: { id: string; title: string; request: SpaceRequest; t: Props['t']; buildId?: string }) {
+  return props.buildId ? <BuildFrame {...props} /> : <CachedFrame id={props.id} t={props.t} />
+}
+function CachedFrame({ id, t }: { id: string; t: Props['t'] }) {
+  const cache = useSpaceCache(), entry = useCachedSpace(id)
+  const request = useMemo(() => cache.pageRequest(id), [cache, id, entry.generation])
+  if (entry.view?.html) return <SpaceDocument key={id + ':' + entry.generation} id={id} title={entry.view.space.title} html={entry.view.html} request={request} />
+  return <div role={entry.error ? 'alert' : undefined}><p>{t(entry.error ? 'Could not open space.' : 'Loading…')}</p>{entry.error && <button type="button" className="text-button" onClick={() => void cache.refresh(id).catch(() => {})}>{t('Retry')}</button>}</div>
+}

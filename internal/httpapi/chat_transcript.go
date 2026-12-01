@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
 	"go-bot/harness/agent"
 	"go-bot/harness/attachments"
 	"go-bot/harness/content"
@@ -19,6 +20,7 @@ import (
 	"go-bot/harness/permission"
 	"go-bot/harness/session"
 	"go-bot/internal/hostruntime"
+	"go-bot/thirdparty/llm"
 )
 
 type chatBlock struct {
@@ -44,6 +46,10 @@ type chatFile struct {
 	Source       string `json:"source"`
 	AttachmentID string `json:"attachmentId,omitempty"`
 	Path         string `json:"path,omitempty"`
+}
+
+type chatSpace struct {
+	ID string `json:"id"`
 }
 
 type chatMessage struct {
@@ -134,13 +140,23 @@ func publicChatEvent(event sessionformat.Event) (sessionformat.Event, bool) {
 		var row struct {
 			Turn   uint64 `json:"turn"`
 			Reason struct {
-				Kind string `json:"kind"`
+				Kind  string `json:"kind"`
+				Error struct {
+					Code   string `json:"code"`
+					Status int    `json:"status"`
+				} `json:"error"`
 			} `json:"reason"`
 		}
 		if json.Unmarshal(event.Data, &row) != nil {
 			return sessionformat.Event{}, false
 		}
-		data = row
+		reason := map[string]any{"kind": row.Reason.Kind}
+		// Expose only the supported display category, never upstream messages,
+		// request IDs or other private diagnostics. History and SSE share this.
+		if row.Reason.Kind == "error" && (row.Reason.Error.Code == string(llm.ModelErrorBillingOrQuotaExhausted) || row.Reason.Error.Status == http.StatusPaymentRequired) {
+			reason["error"] = map[string]string{"code": string(llm.ModelErrorBillingOrQuotaExhausted)}
+		}
+		data = map[string]any{"turn": row.Turn, "reason": reason}
 	case "user/message":
 		message, source := projectChatMessage(event.Data, false)
 		switch source {
@@ -215,6 +231,9 @@ func publicChatEvent(event sessionformat.Event) (sessionformat.Event, bool) {
 				} `json:"content"`
 			}
 			Error struct{ Code string }
+			Meta  struct {
+				Space *chatSpace `json:"space"`
+			} `json:"meta"`
 		}
 		if json.Unmarshal(event.Data, &row) != nil || row.Message.CallID == "" {
 			return sessionformat.Event{}, false
@@ -231,7 +250,11 @@ func publicChatEvent(event sessionformat.Event) (sessionformat.Event, bool) {
 			Status string      `json:"status"`
 			Code   string      `json:"code"`
 			Images []chatBlock `json:"images,omitempty"`
+			Space  *chatSpace  `json:"space,omitempty"`
 		}{CallID: row.Message.CallID, Status: status, Code: row.Error.Code}
+		if p := row.Meta.Space; status == "succeeded" && p != nil && uuid.Validate(p.ID) == nil {
+			result.Space = p
+		}
 		if status == "succeeded" && row.Message.ID != "" {
 			for i, block := range row.Message.Content {
 				if block.Type != "image" {

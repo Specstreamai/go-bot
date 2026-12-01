@@ -65,10 +65,16 @@ type Surface struct {
 	attempts map[string]*surfaceAttempt
 	latest   map[string]string
 	changed  func()
+	allowKey func(string) bool
 }
 
 func NewSurface(ctx context.Context, service *Service, changed func()) *Surface {
-	return &Surface{service: service, ctx: ctx, attempts: map[string]*surfaceAttempt{}, latest: map[string]string{}, changed: changed}
+	return NewScopedSurface(ctx, service, changed, nil)
+}
+
+// NewScopedSurface restricts key operations; attempt handles remain surface-local.
+func NewScopedSurface(ctx context.Context, service *Service, changed func(), allow func(string) bool) *Surface {
+	return &Surface{service: service, ctx: ctx, attempts: map[string]*surfaceAttempt{}, latest: map[string]string{}, changed: changed, allowKey: allow}
 }
 func (s *Surface) change() {
 	if s.changed != nil {
@@ -236,6 +242,9 @@ func (s *Surface) Handle(ctx context.Context, method string, raw json.RawMessage
 		rows := s.service.List()
 		out := make([]EntryView, 0, len(rows))
 		for _, row := range rows {
+			if s.allowKey != nil && !s.allowKey(row.Key) {
+				continue
+			}
 			info, err := s.service.Inspect(ctx, row.Key)
 			if err != nil {
 				return nil, err
@@ -249,6 +258,9 @@ func (s *Surface) Handle(ctx context.Context, method string, raw json.RawMessage
 			out = append(out, entry)
 		}
 		return out, nil
+	}
+	if (method == "start" || method == "disconnect" || method == "cancelKey") && s.allowKey != nil && !s.allowKey(input.Key) {
+		return nil, failure("NO_FLOW", "No authorization flow is available here")
 	}
 	if method == "disconnect" {
 		state, err := s.service.Disconnect(ctx, input.Key)

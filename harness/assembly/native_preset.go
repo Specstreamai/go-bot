@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"go-bot/harness/agent"
@@ -170,7 +169,7 @@ func (f NativeFactory) renderPresetPrompt(identity NativeRuntimeIdentity, toolse
 	}
 	add("persona:prefix", "builtin:persona", core)
 	add("tools:guidance", "builtin:tools", composePrompt("", toolset, cwd))
-	if f.Memory != nil && hasPresetTool(toolset, "memory") {
+	if f.Memory != nil {
 		add("memory:instruction", "builtin:memory", memory.Instruction)
 	}
 	if f.SessionSearch != nil && hasPresetTool(toolset, "session_search") {
@@ -181,15 +180,6 @@ func (f NativeFactory) renderPresetPrompt(identity NativeRuntimeIdentity, toolse
 	}
 	if planActive {
 		add("plan:policy", "builtin:plan", plan.Policy)
-	}
-	if f.Memory != nil {
-		sections, err := f.Memory.PromptSections()
-		if err != nil {
-			slog.Warn("read account memory", "error", err)
-		}
-		for _, section := range sections {
-			add(section.Name, "builtin:memory", section.Text)
-		}
 	}
 	if _, err := f.presetSuffix(identity, cwd); err != nil {
 		return "", err

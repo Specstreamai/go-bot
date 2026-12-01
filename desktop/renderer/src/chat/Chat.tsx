@@ -41,6 +41,7 @@ type ChatProps = {
   drawerOpen: boolean
   filesOverlay: boolean
   settingsVersion: number
+  onOpenSpace: (id: string) => void
   onSettings: () => void
   onPlugins: () => void
   isMain: boolean
@@ -51,7 +52,7 @@ type ChatProps = {
   headerActions?: ReactNode
 }
 
-export function Chat({ hidden, userId, cache, id, drawerOpen, filesOverlay, settingsVersion, onSettings, onPlugins, isMain, onOpenMenu, onAccepted, onUnavailable, onTitleRefresh, headerActions }: ChatProps) {
+export function Chat({ hidden, userId, cache, id, drawerOpen, filesOverlay, settingsVersion, onSettings, onPlugins, isMain, onOpenMenu, onAccepted, onUnavailable, onTitleRefresh, headerActions, onOpenSpace }: ChatProps) {
   const { t } = useLocale()
   const cached = id ? cache.get(id) : undefined
   const [transcript, setTranscript] = useState(() => cached?.transcript ?? emptyTranscript())
@@ -368,7 +369,7 @@ export function Chat({ hidden, userId, cache, id, drawerOpen, filesOverlay, sett
                 </button>
                 {olderError && <p className="feedback" role="alert">{t(olderError)}</p>}
               </div>}
-              {replies.map(message => <MessageBubble key={message.id} message={message} tools={transcript.toolResults} userId={userId} sessionId={id} />)}
+              {replies.map(message => <MessageBubble key={message.id} message={message} onOpenSpace={onOpenSpace} tools={transcript.toolResults} userId={userId} sessionId={id} />)}
               {!loading && !historyError && (waiting || generating) && <div className={waiting ? 'generation-row' : 'generation-row generation-follow'} role="status">
                 {waiting && <HarnessAvatar className="reply-mark" />}
                 <span className="generation-copy"><span className="generation-dots" aria-hidden="true"><i /><i /><i /></span>{waiting ? t('Preparing a reply…') : t('Generating…')}</span>

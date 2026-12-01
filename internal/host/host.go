@@ -12,9 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"go-bot/extensions/catalog"
 	"go-bot/harness/agent"
 	"go-bot/harness/assembly"
 	"go-bot/harness/attachments"
@@ -33,10 +35,11 @@ import (
 	"go-bot/internal/hostruntime"
 	"go-bot/internal/httpapi"
 	"go-bot/internal/mcpclient"
+	"go-bot/internal/modelauth"
 	"go-bot/internal/modelsettings"
 	"go-bot/internal/plugins"
 	"go-bot/internal/proactive"
-	"go-bot/internal/websearchsettings"
+	"go-bot/internal/spaces"
 	mcpconfig "go-bot/mcp"
 	"go-bot/plugin"
 	imageproviders "go-bot/providers/image"
@@ -81,8 +84,40 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	search := &hostWebSearch{defaultFactory: newSearchProvider}
 	imageGeneration := &hostImageGeneration{}
 	dshHome := filepath.Join(root, skills.UserDSHHomeDir)
+	credentialStore, err := credentials.Open(filepath.Join(dshHome, credentials.Filename), credentials.Options{Watch: true})
+	if err != nil {
+		return err
+	}
+	defer credentialStore.Close()
+	marketURL := os.Getenv("GO_BOT_PLUGIN_CATALOG_URL")
+	if marketURL == "" {
+		marketURL = catalog.DefaultURL
+	}
+	market := catalog.NewRemote(marketURL)
+	account, newAccount, err := openAccountSettings(ctx, dshHome, c.Host.AccountID, credentialStore, market)
+	if err != nil {
+		return fmt.Errorf("open account settings: %w", err)
+	}
+
 	if err := seedSkillCreator(dshHome, skills.UserAgentsHome); err != nil {
 		return fmt.Errorf("initialize skill-creator: %w", err)
+	}
+	spaceStore, err := spaces.Open(filepath.Join(dshHome, "spaces", "spaces.sqlite"), "/usr/share/go-bot/spaces/node_modules")
+	if err != nil {
+		return fmt.Errorf("open spaces: %w", err)
+	}
+	defer spaceStore.Close()
+	previewListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return fmt.Errorf("listen for Space browser preview: %w", err)
+	}
+	previewServer := &http.Server{Handler: spaceStore.AgentPreviewHandler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	defer previewServer.Close()
+	previewErr := make(chan error, 1)
+	go func() { previewErr <- previewServer.Serve(previewListener) }()
+	previewBase := "http://" + previewListener.Addr().String()
+	if err := seedSpaceBuilder(dshHome, skills.UserAgentsHome); err != nil {
+		return err
 	}
 	images := attachments.Store{API: attachments.LocalObjectAPI{Root: dshHome}}
 	files := attachments.FileStore{Root: dshHome}
@@ -91,10 +126,8 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	// The agent deliberately uses the deployment's configured HTTP(S) proxy.
 	defer transport.CloseIdleConnections()
 	model := mainmodel.Model{Images: requestImages, ImageAccessPath: images.ImageHostPath, Transport: transport}
-	models := &hostModels{base: model, snapshot: modelsettings.Snapshot{Revision: -1}}
-	if err := models.loadReservations(filepath.Join(dshHome, "storages", "scheduled-models")); err != nil {
-		return err
-	}
+	models := &hostModels{base: model, account: account}
+	models.refresh()
 	builder.WebFetcher = fetch
 	builder.ImageAttachments = images
 	builder.ImageInputEnabled = true
@@ -116,12 +149,12 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	credentialStore, err := credentials.Open(filepath.Join(dshHome, credentials.Filename), credentials.Options{Watch: true})
-	if err != nil {
-		return err
-	}
-	defer credentialStore.Close()
 	commonAuthorization := authorization.New(credentialStore)
+	modelOAuth := modelauth.New(credentialStore, commonAuthorization, nil)
+	defer modelOAuth.Close()
+	models.oauth = modelOAuth
+	modelSurface := authorization.NewScopedSurface(runCtx, commonAuthorization, func() { models.refresh() }, func(key string) bool { return strings.HasPrefix(key, "model/oauth-") })
+	defer modelSurface.Close()
 	capabilitiesChanged := func() { native.WakeSessions(); noteBackgroundChange() }
 	mcpManager := mcpclient.NewManager(runCtx, mcpclient.ManagerOptions{Authorization: commonAuthorization, Credentials: credentialStore, Images: images, CWD: root, Changed: capabilitiesChanged})
 	defer mcpManager.Close()
@@ -276,10 +309,25 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 					}
 					return models.route(sid)
 				}, ResolveSelectedModel: models.selected,
+				BeforePublish: func(ctx context.Context, live *assembly.NativeLive) error {
+					ids, e := spaceStore.TerminalSessionActionRuns(ctx, sid)
+					if e != nil {
+						return e
+					}
+					for _, id := range ids {
+						if e = live.Agent.CancelQueuedMessage(ctx, id); e != nil && !errors.Is(e, agent.ErrQueuedMessageNotFound) {
+							return e
+						}
+					}
+					return nil
+				},
+				PresetToolProviders: map[string]assembly.NativePresetToolProvider{
+					"space": newSpaceToolProvider(spaceStore, previewBase),
+				},
 				ToolSource: extensions.Tools, PromptSource: extensions.AssemblePrompt, ToolInvocationSource: extensions.ToolInvocations,
 				ExtensionScope: func() assembly.NativeExtensionScope { return mcpManager.NewScope() },
 				Provider:       "unconfigured", ModelID: "unconfigured", SystemPrompt: assembly.DefaultCoreSystemPrompt,
-				Limits: agent.Limits{MaxSteps: 128, MaxToolCalls: 256, MaxModelCalls: 160, MaxParallelToolCalls: 4,
+				Limits: agent.Limits{MaxSteps: 256, MaxToolCalls: 512, MaxModelCalls: 320, MaxParallelToolCalls: 4,
 					ContextWindowTokens: config.ModelContextWindow, ReservedOutputTokens: 16 * 1024, ContextHeadroomTokens: 8 * 1024},
 				Schedule: native.Schedule, FileAttachments: files, Memory: accountMemory, SessionSearch: history,
 				MemoryChanged: func(ctx context.Context) {
@@ -324,6 +372,49 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	defer unsubscribeCredentials()
 	defer unsubscribeAuthorization()
 	native.MainReady = background.mainReady
+	var applyAccountMu sync.Mutex
+	applyAccount := func() {
+		applyAccountMu.Lock()
+		defer applyAccountMu.Unlock()
+		modelChanged := models.refresh()
+		if err := search.configure(account.ProviderSettings(false).Current(webproviders.Default)); err != nil {
+			slog.Warn("apply search settings", "error", err)
+		}
+		if err := imageGeneration.configure(account.ProviderSettings(true).Current(imageproviders.Default)); err != nil {
+			slog.Warn("apply image settings", "error", err)
+		}
+		d := account.Snapshot()
+		background.settings.Store(&backgroundSettings{Enabled: d.Proactive.Enabled, MainSessionID: d.MainSessionID})
+		if native.IsMainSession(d.MainSessionID) {
+			if err := background.mainReady(runCtx, d.MainSessionID); err != nil {
+				slog.Warn("apply proactive settings", "error", err)
+			}
+		}
+		if modelChanged {
+			native.WakeSessions()
+			native.Schedule.NotifyModelChange()
+			if err := background.service.ModelChanged(); err != nil {
+				slog.Warn("notify model change", "error", err)
+			}
+		}
+	}
+	applyAccount()
+	unsubscribeAccount := account.Subscribe(applyAccount)
+	defer unsubscribeAccount()
+	unsubscribeProviderCredentials := credentialStore.Subscribe(func(credentials.Update) {
+		applyAccount()
+	})
+	defer unsubscribeProviderCredentials()
+	// Restore an existing main journal before background services start. A new
+	// account waits for /host/start so its welcome uses the requested locale.
+	if _, e := findHostSession(runCtx, root, account.Snapshot().MainSessionID); e == nil {
+		if err := native.EnsureMainSession(runCtx, account.Snapshot().MainSessionID, ""); err != nil {
+			return err
+		}
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return e
+	}
+
 	backgroundDone := make(chan error, 1)
 	go func() { backgroundDone <- background.service.Run(runCtx) }()
 	go func() {
@@ -382,6 +473,19 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	if err = native.Schedule.Start(runCtx); err != nil {
 		return err
 	}
+	spaceRunner := spaceExecutor(spaceStore, native)
+	spaceStore.Executor = spaceRunner
+	if err := spaceRunner.Recover(runCtx); err != nil {
+		return err
+	}
+	spaceDone := make(chan error, 1)
+	go func() { spaceDone <- spaceRunner.Run(runCtx) }()
+	defer func() {
+		cancel()
+		if e := <-spaceDone; e != nil {
+			slog.Error("space executor stopped", "error", e)
+		}
+	}()
 	base := httpapi.NewNativeHostHTTP(native, httpapi.NativeWorkerHTTPOptions{
 		HostFilesRoot: root,
 		ReadSchedules: scheduleStore.Load,
@@ -389,25 +493,37 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	})
 	var draining atomic.Bool
 	ready := Ready{RunID: c.Host.RunID, APIVersion: "v1"}
-	wakeForModelChange := func() {
-		native.WakeSessions()
-		native.Schedule.NotifyModelChange()
-		if err := background.service.ModelChanged(); err != nil {
-			slog.Warn("notify proactive model change", "error", err)
+	accountHTTP := &hostAccountHTTP{oauth: modelOAuth, modelSurface: modelSurface, store: account, native: native, models: models, background: background, base: base}
+	accountHTTP.applyProvider = func(image bool) error {
+		if image {
+			return imageGeneration.configure(account.ProviderSettings(true).Current(imageproviders.Default))
 		}
+		return search.configure(account.ProviderSettings(false).Current(webproviders.Default))
 	}
+	accountPlugins := &hostPluginSettings{store: account, runtime: extensions, market: market}
+	go func() {
+		if err := accountPlugins.restore(runCtx, newAccount); err != nil {
+			slog.Warn("restore saved plugins", "error", err)
+		}
+	}()
+	spaceHTTP := spaceStore.Handler()
 	pluginHTTP := extensions.Handler()
 	mcpHTTP := mcpManager.Handler()
 	mux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case proactivePath:
-			background.handler(w, r)
-		case websearchsettings.InternalPath:
-			search.handle(w, r)
-		case imageproviders.InternalPath:
-			imageGeneration.handle(w, r)
-		case modelsettings.InternalPath:
-			models.handle(w, r, wakeForModelChange)
+
+		case "/v1/host/plugins/prepare":
+			if r.Method != http.MethodPost {
+				w.WriteHeader(405)
+				return
+			}
+			if err := accountPlugins.restore(r.Context()); err != nil {
+				settingsError(w, 422, "plugin_operation_failed")
+				return
+			}
+			settingsJSON(w, 200, accountPlugins.pluginView(r.Context(), account.Snapshot().Plugins))
+		case "/v1/host/plugins/runtime/restart":
+			accountPlugins.restartPluginsHTTP(w, r)
 		case "/readyz":
 			if draining.Load() {
 				http.Error(w, "draining", 503)
@@ -426,6 +542,10 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 			w.WriteHeader(202)
 			cancel()
 		default:
+			if r.URL.Path == "/v1/spaces" || strings.HasPrefix(r.URL.Path, "/v1/spaces/") {
+				spaceHTTP.ServeHTTP(w, r)
+				return
+			}
 			if r.URL.Path == mcpconfig.InternalPath || strings.HasPrefix(r.URL.Path, mcpconfig.InternalPath+"/") {
 				mcpHTTP.ServeHTTP(w, r)
 				return
@@ -434,11 +554,11 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 				pluginHTTP.ServeHTTP(w, r)
 				return
 			}
-			if id, ok := strings.CutPrefix(r.URL.Path, modelsettings.ScheduledSelectionPrefix); ok {
-				models.handleScheduledSelection(w, r, id, wakeForModelChange)
+			if r.URL.Path == plugin.SettingsPath || strings.HasPrefix(r.URL.Path, plugin.SettingsPath+"/") {
+				accountPlugins.pluginsHTTP(w, r)
 				return
 			}
-			base.ServeHTTP(w, r)
+			accountHTTP.ServeHTTP(w, r)
 		}
 	})
 	server := &http.Server{Handler: httpapi.Authenticate(c.Auth.HostToken, mcpManager.ControllerOAuth(mux)), BaseContext: func(net.Listener) context.Context { return runCtx }, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
@@ -454,6 +574,7 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	select {
 	case <-runCtx.Done():
 	case runErr = <-serveErr:
+	case runErr = <-previewErr:
 	}
 	draining.Store(true)
 	cancel()

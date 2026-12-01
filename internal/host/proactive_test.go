@@ -101,10 +101,8 @@ func newBackgroundFixture(t *testing.T, root, main, endpoint string, prepareMain
 	if err := native.Schedule.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	models := &hostModels{base: mainmodel.Model{Transport: http.DefaultTransport}, snapshot: modelsettings.Snapshot{Revision: 1, Catalog: modelsettings.Catalog{DefaultEndpointID: "test", Endpoints: map[string]modelsettings.Endpoint{"test": {Name: "Test", APIKey: "local-test-key", BaseURL: endpoint, Protocol: modelsettings.Responses, Models: []string{"test-model"}}}}}}
-	if err := models.loadReservations(filepath.Join(root, ".dsh", "storages", "scheduled-models")); err != nil {
-		t.Fatal(err)
-	}
+	models := &hostModels{base: mainmodel.Model{Transport: http.DefaultTransport}, snapshot: modelsettings.Snapshot{Catalog: modelsettings.Catalog{DefaultEndpointID: "test", Endpoints: map[string]modelsettings.Endpoint{"test": {Name: "Test", APIKey: "local-test-key", BaseURL: endpoint, Protocol: modelsettings.Responses, Models: []string{"test-model"}}}}}}
+
 	history, err := sessionsearch.Open(ctx, filepath.Join(root, "index.sqlite"), "test", sessionsearch.Source{List: native.List, Snapshot: historySnapshot(native), Title: native.ReadTitle})
 	if err != nil {
 		t.Fatal(err)
@@ -114,8 +112,9 @@ func newBackgroundFixture(t *testing.T, root, main, endpoint string, prepareMain
 	build := func(id, cwd, preset string) (*hostruntime.NativeRuntime, error) {
 		return &hostruntime.NativeRuntime{
 			Factory: assembly.NativeFactory{Storage: executor.NativeFileStorage{Store: store(cwd), SessionID: id}, Builder: backgroundTestBuilder{root: root}, Model: models.base,
-				Presets:          presets,
-				ResolveTurnModel: func(context.Context) (agent.TurnModel, error) { return models.backgroundRoute(main) }, ResolveSelectedModel: models.selected,
+				PresetToolProviders: map[string]assembly.NativePresetToolProvider{"space": newSpaceToolProvider(nil, "")},
+				Presets:             presets,
+				ResolveTurnModel:    func(context.Context) (agent.TurnModel, error) { return models.backgroundRoute(main) }, ResolveSelectedModel: models.selected,
 				Provider: "test", ModelID: "test-model", SystemPrompt: assembly.DefaultCoreSystemPrompt, Schedule: native.Schedule, SessionSearch: history, Limits: agent.Limits{MaxSteps: 4, MaxToolCalls: 8, MaxModelCalls: 8}},
 			Identity: assembly.NativeRuntimeIdentity{UserID: "test", SessionID: id, Workspace: cwd, AgentPreset: preset}, HostOwnsSchedule: true,
 			UserMessageAccepted: func() {

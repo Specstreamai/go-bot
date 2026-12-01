@@ -100,9 +100,10 @@ func TestDockerModelSettingsSwitchBetweenTurns(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if _, err := manager.Store.SaveModelCatalog(ctx, manager.account, modelsettings.Catalog{}); err != nil {
+	if err := manager.Ensure(ctx); err != nil {
 		t.Fatal(err)
 	}
+
 	server := httptest.NewServer(manager.Handler())
 	defer server.Close()
 	call := func(method, path, body string, status int) *http.Response {
@@ -125,6 +126,7 @@ func TestDockerModelSettingsSwitchBetweenTurns(t *testing.T) {
 		}
 		return resp
 	}
+	call(http.MethodDelete, "/v1/settings/models/endpoints/fixture", "", 200).Body.Close()
 	decode := func(resp *http.Response, out any) {
 		t.Helper()
 		defer resp.Body.Close()

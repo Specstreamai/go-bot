@@ -1,5 +1,7 @@
 # Go Bot 主动服务方案：自主判断、唤醒与触达
 
+> 数据归属更新：主会话身份、用户配置和服务密钥现已迁到 Host；本文中的原 Redis/Controller 配置同步描述以 [用户设置迁入 Host](host-account-settings-plan.zh-CN.md) 为准。
+
 日期：2026-11-22。状态：已实现，完成本地 Go、Docker、真实模型及 Web / Android Release 验收。本文已按本轮讨论整体更新，取代上一版中的首次交流门槛、固定检查区间、主会话二次价值判断和子 Agent 自动回报设计。
 
 本文确定运行主体、触发、结果、投递，并细化其他会话资料的采集和上下文归属。完整实施契约见第 13 节；现有 Go 装配及执行边界见[架构说明](architecture.md)，统一 Go Preset 的设计与实施记录见 [Go Agent Preset 方案](agent-preset-go-plan.zh-CN.md)。
@@ -260,7 +262,7 @@ Controller 不轮询所有账号，也不为此添加 Redis 定时任务队列�
 
 ### 10.1 其他会话内容放在哪
 
-其他会话资料属于每轮判断使用的动态运行上下文。System 保存后台 Agent 的职责、行为规则和资料使用规则；其他会话的具体原文、时间、来源和片段作为运行时资料提供。现有长期记忆逐 step 注入 system 的行为继续沿用，不因本节改变。
+其他会话资料属于每轮判断使用的动态运行上下文。System 保存后台 Agent 的职责、行为规则和资料使用规则；其他会话的具体原文、时间、来源和片段作为运行时资料提供。长期记忆的具体内容同样作为运行时背景快照提供，system 仅保留固定使用规则，见 [记忆上下文方案](memory-runtime-context-plan.zh-CN.md)。
 
 `context` 不是新的 LLM role。可以复用已有 `RuntimeContextSource`，以 role 为 `user`、`source.kind: runtime-context` 的 `user/message` 进入模型视图。该来源不是用户发送的聊天输入，不显示为用户气泡。直接调取更多历史时，查询结果按普通工具结果进入上下文。
 

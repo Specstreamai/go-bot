@@ -2,7 +2,7 @@ const { readFile } = require('node:fs/promises')
 const path = require('node:path')
 
 const APP_ORIGIN = 'gobot://desktop'
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'"
+const CSP = "default-src 'self'; script-src 'self' data:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'self'"
 
 function controllerURL(value) {
   if (typeof value !== 'string' || value.length > 2048) throw new Error('Enter a Controller URL.')
@@ -22,10 +22,10 @@ function externalURL(value) {
 }
 
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8' }
-const requestHeaders = ['accept', 'content-type', 'x-user-id', 'x-client-time-zone', 'x-go-bot-client', 'last-event-id', 'range']
+const requestHeaders = ['accept', 'content-type', 'x-user-id', 'x-client-time-zone', 'x-go-bot-client', 'last-event-id', 'range', 'if-range', 'if-none-match', 'if-modified-since']
 // net.fetch decodes HTTP compression; the upstream byte length may no longer
 // describe the returned stream. Let the local protocol determine its length.
-const responseHeaders = ['content-type', 'content-disposition', 'content-range', 'accept-ranges', 'x-harness-storage', 'x-harness-storage-source']
+const responseHeaders = ['content-type', 'content-disposition', 'content-range', 'accept-ranges', 'x-harness-storage', 'x-harness-storage-source', 'etag', 'last-modified', 'cache-control']
 
 function gateway({ root, getController, fetchImpl = fetch }) {
   return async request => {
@@ -46,7 +46,7 @@ function gateway({ root, getController, fetchImpl = fetch }) {
         const method = request.method
         const response = await fetchImpl(origin + url.pathname + url.search, {
           method, headers, signal: request.signal, redirect: 'manual',
-          ...(!['GET', 'HEAD'].includes(method) ? { body: await request.arrayBuffer() } : {}),
+          ...(!['GET', 'HEAD'].includes(method) ? { body: request.body, duplex: 'half' } : {}),
         })
         // Never let an API redirect navigate the renderer or leak account headers.
         if (response.status >= 300 && response.status < 400 && response.status !== 304) {
@@ -61,7 +61,7 @@ function gateway({ root, getController, fetchImpl = fetch }) {
       if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', { status: 405 })
       let name = decodeURIComponent(url.pathname)
       if (name.includes('\0') || name.includes('\\')) return new Response('Forbidden', { status: 403 })
-      if (name === '/' || /^\/(?:chat\/[\da-f-]{36}|settings\/(?:models|web-search|image-generation|proactive|companion)|tasks|plugins)$/.test(name)) name = '/index.html'
+      if (name === '/' || /^\/(?:(?:chat|spaces)\/[\da-f-]{36}|settings\/(?:models|web-search|image-generation|proactive|companion)|tasks|spaces|plugins)$/.test(name)) name = '/index.html'
       const file = path.resolve(root, '.' + name)
       if (!file.startsWith(path.resolve(root) + path.sep)) return new Response('Forbidden', { status: 403 })
       const data = await readFile(file)

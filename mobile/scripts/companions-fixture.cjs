@@ -1,7 +1,7 @@
 // Deterministic lifecycle controls for native companion UI verification.
 // No Host or model is started. A separate process keeps ADB from blocking SSE.
-const { startFixture } = require('../../desktop/scripts/controller-fixture.cjs')
-startFixture().then(fixture => {
+const { startNavigationFixture } = require('../../desktop/scripts/navigation-fixture.cjs')
+startNavigationFixture().then(fixture => {
   console.log(fixture.origin)
   let turn = 2, seq = 4, attempt = 'companion-2'
   const durable = (type, data) => { seq++; fixture.durable(type, data) }

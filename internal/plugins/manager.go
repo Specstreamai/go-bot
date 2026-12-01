@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -72,7 +73,7 @@ func NewManager(ctx context.Context, c ManagerConfig) (*Manager, error) {
 	if m.config.Runtime.Authorization == nil {
 		m.config.Runtime.Authorization = authorization.New(m.config.Runtime.Credentials)
 	}
-	m.surface = authorization.NewSurface(ctx, m.config.Runtime.Authorization, m.changed)
+	m.surface = authorization.NewScopedSurface(ctx, m.config.Runtime.Authorization, m.changed, func(key string) bool { return !strings.HasPrefix(key, "model/") })
 	return m, nil
 }
 func (m *Manager) profile() string { return filepath.Join(m.config.Directory, "profile") }
@@ -104,6 +105,14 @@ func (m *Manager) Changes() (<-chan struct{}, <-chan struct{}) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.changes, m.ctx.Done()
+}
+
+// RedactError safely projects a runtime failure at the Host settings boundary.
+func (m *Manager) RedactError(err error) string {
+	if err == nil {
+		return ""
+	}
+	return m.redact(err.Error())
 }
 func (m *Manager) redact(message string) string { return m.config.Runtime.Credentials.Redact(message) }
 func (m *Manager) report(err error) {
@@ -163,9 +172,9 @@ func (m *Manager) Apply(ctx context.Context, settings plugin.RuntimeSettings) (S
 		return Status{}, err
 	}
 	defer leave()
-	return m.apply(ctx, settings.Clone(), false, "")
+	return m.apply(ctx, settings.Clone(), false, "", true)
 }
-func (m *Manager) apply(ctx context.Context, s plugin.RuntimeSettings, restart bool, reinstall string) (status Status, err error) {
+func (m *Manager) apply(ctx context.Context, s plugin.RuntimeSettings, restart bool, reinstall string, install bool) (status Status, err error) {
 	m.mu.Lock()
 	m.desired = s.Clone()
 	m.applying = true
@@ -217,6 +226,9 @@ func (m *Manager) apply(ctx context.Context, s plugin.RuntimeSettings, restart b
 		if name == reinstall || !actual[name].Present || actual[name].Source != s.Packages[name].Source || (s.Packages[name].Version != "" && actual[name].Version != s.Packages[name].Version) {
 			missing = append(missing, name)
 		}
+	}
+	if !install {
+		missing = nil
 	}
 	// Defaults install sequentially. Publish the entire queue so a package
 	// waiting for its turn is not mistaken for an unavailable plugin.
@@ -409,6 +421,19 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 			status.Instances[index] = row
 		}
 	}
+	// Installation progress remains visible even before a successful account record exists.
+	for name, row := range preparation {
+		found := false
+		for _, instance := range status.Instances {
+			if instance.Package == name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			status.Instances = append(status.Instances, row)
+		}
+	}
 	installed, err := m.packages().List(ctx)
 	if err != nil {
 		return status, err
@@ -430,6 +455,11 @@ func (m *Manager) Restart(ctx context.Context) (Status, error) {
 	return m.restart(ctx, nil)
 }
 
+// RestartWithSettings recovers the runtime using the Host's saved selection.
+func (m *Manager) RestartWithSettings(ctx context.Context, settings plugin.RuntimeSettings) (Status, error) {
+	return m.restart(ctx, &settings)
+}
+
 func (m *Manager) restart(ctx context.Context, settings *plugin.RuntimeSettings) (Status, error) {
 	if settings != nil {
 		if err := settings.Validate(); err != nil {
@@ -447,7 +477,7 @@ func (m *Manager) restart(ctx context.Context, settings *plugin.RuntimeSettings)
 	if settings != nil {
 		s = settings.Clone()
 	}
-	return m.apply(ctx, s, true, "")
+	return m.apply(ctx, s, true, "", true)
 }
 func (m *Manager) Reinstall(ctx context.Context, name string, s plugin.RuntimeSettings) (Status, error) {
 	if _, ok := s.Packages[name]; !ok {
@@ -461,7 +491,7 @@ func (m *Manager) Reinstall(ctx context.Context, name string, s plugin.RuntimeSe
 		return Status{}, err
 	}
 	defer leave()
-	return m.apply(ctx, s.Clone(), false, name)
+	return m.apply(ctx, s.Clone(), false, name, true)
 }
 func (m *Manager) Remove(ctx context.Context, name string, s plugin.RuntimeSettings) (Status, error) {
 	if !plugin.ValidPackageName(name) {
@@ -479,7 +509,7 @@ func (m *Manager) Remove(ctx context.Context, name string, s plugin.RuntimeSetti
 	}
 	defer leave()
 	// Apply native removal before deleting code. Other instances stay under Cordis.
-	if _, err = m.apply(ctx, s.Clone(), false, ""); err != nil {
+	if _, err = m.apply(ctx, s.Clone(), false, "", false); err != nil {
 		return Status{}, err
 	}
 	if err = m.packages().Remove(ctx, name); err != nil {

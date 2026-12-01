@@ -368,6 +368,29 @@ func (a *NativeLoop) InjectMessage(ctx context.Context, message json.RawMessage)
 var ErrQueuedMessageNotFound = errors.New("queued message not found")
 var ErrSteerUnavailable = errors.New("no active turn for steering")
 
+// CancelQueuedMessage removes one producer-owned input without clearing the user's inbox.
+func (a *NativeLoop) CancelQueuedMessage(ctx context.Context, id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	inbox := a.session.Inbox()
+	for _, queue := range []struct {
+		target   string
+		messages []json.RawMessage
+	}{{"next-turn", inbox.NextTurn}, {"next-step", inbox.NextStep}} {
+		for index, raw := range queue.messages {
+			var message struct{ ID string }
+			if json.Unmarshal(raw, &message) != nil || message.ID != id {
+				continue
+			}
+			if _, err := a.append("agent/inbox/spliced", map[string]any{"target": queue.target, "start": index, "removedCount": 1, "inserted": []any{}, "outcome": "canceled"}, nil, nil); err != nil {
+				return err
+			}
+			return a.session.Flush(ctx)
+		}
+	}
+	return ErrQueuedMessageNotFound
+}
+
 // UpdateQueuedMessage edits the next-turn inbox under the same lock as claims.
 // A move is recorded as one splice so recovery sees it in exactly one queue.
 func (a *NativeLoop) UpdateQueuedMessage(ctx context.Context, id string, steer bool) error {

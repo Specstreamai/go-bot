@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   root: 'renderer',
-  // Shared companion components use the renderer's React instance.
+  // Shared Space and companion components use the renderer's React instance.
   resolve: { dedupe: ['react', 'react-dom'] },
   build: {
     outDir: '../dist',

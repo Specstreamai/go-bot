@@ -1,5 +1,7 @@
 import { CompanionImage, CompanionPicker } from './Companion'
 import { defaultCompanion } from '../../frontend/src/companions/catalog'
+import { ChatGPTConnection } from './ChatGPTConnection'
+import { saveChatGPT } from '../../frontend/src/settings/modelOAuth'
 import { ProtocolDropdown } from './ProtocolDropdown'
 import { imageGenerationSettingsEnabled } from '../../frontend/src/features'
 import { changeProtocolURL, modelProtocol, modelRequestURL, protocolNames, protocolURLs, type ModelProtocol } from '../../frontend/src/settings/modelProtocol'
@@ -217,14 +219,14 @@ function Models({ api, onDirtyChange }: { api: Controller; onDirtyChange: (dirty
 
   return <SheetScroll>
     <Hint>{t('支持 OpenAI Responses 和 Anthropic Messages 兼容接口。默认端点的第一个模型用于新会话。')}</Hint>
-    {Object.entries(settings?.endpoints ?? {}).map(([id, endpoint]) => <Pressable key={id} accessibilityRole="button" onPress={() => edit(id)}>
+    {Object.entries(settings?.endpoints ?? {}).map(([id, endpoint]) => endpoint.authType === 'oauth' ? <ChatGPTConnection key={id} api={api} id={id} endpoint={endpoint} isDefault={settings?.defaultEndpointId===id} hasMultipleConnections={Object.keys(settings?.endpoints??{}).length>1} onChange={()=>{void load()}} onDefault={()=>{void update(()=>api.setDefaultEndpoint(id))}} onRemove={()=>Alert.alert(t('删除端点？'),endpoint.name,[{text:t('返回'),style:'cancel'},{text:t('删除'),style:'destructive',onPress:()=>{void update(()=>api.removeEndpoint(id))}}])} /> : <Pressable key={id} accessibilityRole="button" onPress={() => edit(id)}>
       <Panel style={{ backgroundColor: id === editing ? wash : glass }}>
         <View style={s.row}><Text style={[s.body, { flex: 1, fontWeight: '600' }]}>{endpoint.name}</Text>
           {settings?.defaultEndpointId === id && <Text style={s.caption}>{t('默认')}</Text>}<ChevronRight size={16} color={muted} /></View>
         <Hint>{protocolNames[modelProtocol(endpoint.protocol)]} · {endpoint.models.join(' · ')}</Hint>
       </Panel>
     </Pressable>)}
-    {editing === null ? <Button label={t('添加端点')} onPress={() => edit('')} /> : <>
+    {editing === null ? <><Button label={t('添加端点')} onPress={() => edit('')} /><Button label={t('Use your ChatGPT plan')} onPress={() => { void update(() => saveChatGPT((path, options) => api.request(path, options), undefined, { name: 'ChatGPT' })) }} /></> : <>
       <Field label={t('名称')} value={name} onChangeText={setName} />
       <ProtocolDropdown value={protocol} disabled={busy} onChange={next => { setURL(changeProtocolURL(baseUrl, protocol, next)); setProtocol(next) }} />
       <Hint>{t('按服务商提供的接口格式选择，与模型名称无关。')}</Hint>

@@ -2,6 +2,7 @@ package host
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -11,6 +12,34 @@ import (
 	"go-bot/internal/modelsettings"
 	"go-bot/providers/model/mainmodel"
 )
+
+func TestBackgroundRouteFollowsMainModelChangesAndUsesDefaultOnlyWhenAbsent(t *testing.T) {
+	models := hostModels{snapshot: modelsettings.Snapshot{
+		Catalog: modelsettings.Catalog{DefaultEndpointID: "default", Endpoints: map[string]modelsettings.Endpoint{
+			"default": {BaseURL: "https://default.example", APIKey: "test", Models: []string{"default-model"}},
+			"main":    {BaseURL: "https://main.example", APIKey: "test", Models: []string{"first", "second"}},
+		}},
+		Sessions: map[string]modelsettings.Selection{},
+	}}
+	check := func(provider, model string) {
+		t.Helper()
+		route, err := models.backgroundRoute("main-session")
+		if err != nil || route.Route.Provider != provider || route.Route.Model != model {
+			t.Fatalf("unexpected background model: %+v (%v)", route.Route, err)
+		}
+	}
+	check("default", "default-model")
+	models.snapshot.Sessions["main-session"] = modelsettings.Selection{EndpointID: "main", ModelID: "first"}
+	check("main", "first")
+	models.snapshot.Sessions["main-session"] = modelsettings.Selection{EndpointID: "main", ModelID: "second"}
+	check("main", "second")
+	models.snapshot.Sessions["main-session"] = modelsettings.Selection{EndpointID: "main", ModelID: "removed"}
+	if _, err := models.backgroundRoute("main-session"); !errors.Is(err, modelsettings.ErrUnavailable) {
+		t.Fatalf("unavailable main selection must not silently use another model: %v", err)
+	}
+	delete(models.snapshot.Sessions, "main-session")
+	check("default", "default-model")
+}
 
 func TestHostExplicitModelSelectionUsesOnlyTheConfiguredEndpointAndProtocol(t *testing.T) {
 	var calls atomic.Int32

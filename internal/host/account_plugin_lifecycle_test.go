@@ -1,0 +1,249 @@
+package host
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"go-bot/extensions/catalog"
+	"go-bot/internal/plugins"
+	"go-bot/plugin"
+)
+
+type lifecycleFixture struct {
+	manager                                              *hostPluginSettings
+	directory, dependency, block, started, fail, counter string
+}
+
+func newLifecycleFixture(t *testing.T) *lifecycleFixture {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("requires Node")
+	}
+	if _, err = exec.LookPath("pnpm"); err != nil {
+		t.Skip("requires pnpm")
+	}
+	main, _ := filepath.Abs("../../extensions/cordis/src/main.mjs")
+	if _, err = os.Stat(filepath.Join(filepath.Dir(main), "../node_modules/@deepseek-ai/cordis/package.json")); err != nil {
+		t.Skip("install Cordis dependencies")
+	}
+	directory := t.TempDir()
+	runtime, err := plugins.NewManager(t.Context(), plugins.ManagerConfig{Directory: filepath.Join(directory, "plugins"), Runtime: plugins.RuntimeConfig{Node: node, Main: main, Workspace: directory}, PackageMain: filepath.Join(filepath.Dir(main), "package-main.mjs")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = runtime.Close() })
+	account, _ := hostTestAccount(t)
+	f := &lifecycleFixture{manager: &hostPluginSettings{store: account, runtime: runtime}, directory: directory, dependency: filepath.Join(directory, "external-cli"), block: filepath.Join(directory, "block"), started: filepath.Join(directory, "started"), fail: filepath.Join(directory, "fail"), counter: filepath.Join(directory, "calls")}
+	f.manager.entries = []catalog.Entry{f.release(t, "1.0.0")}
+	return f
+}
+
+func (f *lifecycleFixture) release(t *testing.T, version string) catalog.Entry {
+	t.Helper()
+	source := filepath.Join(f.directory, "source-"+version)
+	if err := os.MkdirAll(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	paths, _ := json.Marshal([]string{f.dependency, f.block, f.started, f.fail, f.counter})
+	scripts := map[string]string{"postinstall": "node install.mjs", "go-bot:check": "node check.mjs"}
+	manifest, _ := json.Marshal(map[string]any{"name": "@fixture/local", "version": version, "type": "module", "exports": "./index.mjs", "goBot": map[string]string{"api": "1"}, "scripts": scripts})
+	files := map[string]string{
+		"package.json": string(manifest),
+		"index.mjs":    `import fs from 'node:fs';export const inject=['host'];export async function apply(ctx){if(fs.existsSync(` + fmt.Sprintf("%q", filepath.Join(f.directory, "activation-failed")) + `))throw new Error('remote authorization unavailable');await ctx.host.tools.register({name:'ping',description:'Local',inputSchema:{type:'object'},async execute(){return{content:[{type:'text',text:'ready'}]}}})}`,
+		"install.mjs":  `import fs from 'node:fs';const[dependency,block,started,fail,counter]=` + string(paths) + `;fs.appendFileSync(counter,'install\n');fs.writeFileSync(started,'');while(fs.existsSync(block))await new Promise(r=>setTimeout(r,10));if(fs.existsSync(fail))throw new Error('intentional install failure');fs.writeFileSync(dependency,'ready');`,
+		"check.mjs":    `import fs from 'node:fs';const[dependency]=` + string(paths) + `;if(!fs.existsSync(dependency)||fs.readFileSync(dependency,'utf8')!=='ready')throw new Error('local dependency missing');`,
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(source, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return catalog.Entry{CatalogEntry: plugin.CatalogEntry{ID: "local", Package: "@fixture/local", Version: version, Name: "Local"}, Source: plugin.Source{Type: "directory", Spec: source}, Builds: []string{"@fixture/local"}}
+}
+
+func (f *lifecycleFixture) request(method, path, body string) *httptest.ResponseRecorder {
+	out := httptest.NewRecorder()
+	f.manager.pluginsHTTP(out, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return out
+}
+
+func (f *lifecycleFixture) call(t *testing.T, method, suffix, body string, want int) plugin.View {
+	t.Helper()
+	out := f.request(method, plugin.SettingsPath+suffix, body)
+	if out.Code != want {
+		t.Fatalf("%s %s: %d %s", method, suffix, out.Code, out.Body.String())
+	}
+	var view plugin.View
+	_ = json.Unmarshal(out.Body.Bytes(), &view)
+	return view
+}
+
+func waitLifecycleFile(t *testing.T, name string) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(name); err == nil {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for", name)
+}
+
+func (f *lifecycleFixture) assertInstallingWithoutRecord(t *testing.T) {
+	t.Helper()
+	if _, exists := f.manager.store.Snapshot().Plugins.Packages["@fixture/local"]; exists {
+		t.Fatal("account contains an unsuccessful installation")
+	}
+	view := f.call(t, "GET", "", "", 200)
+	if len(view.Settings.Packages) != 0 || len(view.Status.Instances) != 1 || view.Status.Instances[0].State != "installing" {
+		t.Fatalf("background progress missing without account record: %+v", view)
+	}
+}
+
+func TestPluginSuccessfulRecordsAndSingleBackgroundRecovery(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
+			f := newLifecycleFixture(t)
+			_ = os.WriteFile(f.block, nil, 0600)
+			done := make(chan *httptest.ResponseRecorder, 1)
+			go func() { done <- f.request("POST", plugin.SettingsPath+"/packages", `{"pluginId":"local"}`) }()
+			waitLifecycleFile(t, f.started)
+			f.assertInstallingWithoutRecord(t)
+			_ = os.Remove(f.block)
+			if out := <-done; out.Code != 200 {
+				t.Fatalf("installation: %d %s", out.Code, out.Body.String())
+			}
+			path := "/packages/" + url.PathEscape("@fixture/local")
+			if enabled {
+				f.call(t, "PUT", path, `{"enabled":true}`, 200)
+			}
+			next := f.release(t, "2.0.0")
+			f.manager.entries = append(f.manager.entries, next)
+			_ = os.Remove(f.dependency)
+			_ = os.Remove(f.started)
+			_ = os.WriteFile(f.block, nil, 0600)
+			restored := make(chan error, 1)
+			go func() { restored <- f.manager.restore(t.Context()) }()
+			waitLifecycleFile(t, f.started)
+			f.assertInstallingWithoutRecord(t)
+			_ = os.Remove(f.block)
+			if err := <-restored; err != nil {
+				t.Fatal(err)
+			}
+			saved := f.manager.store.Snapshot().Plugins.Packages["@fixture/local"]
+			if saved.Version != "2.0.0" || saved.Enabled != enabled {
+				t.Fatalf("did not recover latest version and previous preference: %+v", saved)
+			}
+			tools, err := f.manager.runtime.Tools(t.Context(), "session")
+			if err != nil || (enabled && len(tools) != 1) || (!enabled && len(tools) != 0) {
+				t.Fatalf("activation mismatch: %v %v", tools, err)
+			}
+			calls, _ := os.ReadFile(f.counter)
+			if err := f.manager.restore(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			after, _ := os.ReadFile(f.counter)
+			if string(after) != string(calls) {
+				t.Fatal("healthy restart reinstalled dependencies")
+			}
+
+			_ = os.Remove(f.dependency)
+			_ = os.WriteFile(f.fail, nil, 0600)
+			if err := f.manager.restore(t.Context()); err == nil {
+				t.Fatal("intentional install failure disappeared")
+			}
+			if len(f.manager.store.Snapshot().Plugins.Packages) != 0 {
+				t.Fatal("failed restore retained account record")
+			}
+			calls, _ = os.ReadFile(f.counter)
+			if err := f.manager.restore(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			after, _ = os.ReadFile(f.counter)
+			if string(after) != string(calls) {
+				t.Fatal("failed restore retried without user request")
+			}
+			view := f.call(t, "GET", "", "", 200)
+			if len(view.Settings.Packages) != 0 || len(view.Status.Instances) != 0 || len(view.Status.Packages) != 0 {
+				t.Fatalf("residual files were presented as installed: %+v", view)
+			}
+
+			_ = os.Remove(f.fail)
+			f.call(t, "POST", "/packages", `{"pluginId":"local"}`, 200)
+			if f.manager.store.Snapshot().Plugins.Packages["@fixture/local"].Enabled {
+				t.Fatal("manual retry restored obsolete automatic enablement")
+			}
+			f.call(t, "DELETE", path, "", 200)
+			if len(f.manager.store.Snapshot().Plugins.Packages) != 0 {
+				t.Fatal("successful uninstall retained record")
+			}
+		})
+	}
+}
+
+func TestPluginFirstInstallFailureAndUninstallFailureCommitOrder(t *testing.T) {
+	f := newLifecycleFixture(t)
+	_ = os.WriteFile(f.fail, nil, 0600)
+	f.call(t, "POST", "/packages", `{"pluginId":"local"}`, 502)
+	if len(f.manager.store.Snapshot().Plugins.Packages) != 0 {
+		t.Fatal("failed first install was recorded")
+	}
+	_ = os.Remove(f.fail)
+	f.call(t, "POST", "/packages", `{"pluginId":"local"}`, 200)
+	config := filepath.Join(f.directory, "plugins", "profile", "pnpm-workspace.yaml")
+	prior, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(config, []byte("packages: [\n"), 0600)
+	f.call(t, "DELETE", "/packages/"+url.PathEscape("@fixture/local"), "", 502)
+	if len(f.manager.store.Snapshot().Plugins.Packages) != 1 {
+		t.Fatal("failed uninstall deleted durable record")
+	}
+	_ = os.WriteFile(config, prior, 0600)
+}
+
+func TestPluginActivationFailureKeepsInstallationAndCanRetry(t *testing.T) {
+	f := newLifecycleFixture(t)
+	f.call(t, "POST", "/packages", `{"pluginId":"local"}`, 200)
+	path := "/packages/" + url.PathEscape("@fixture/local")
+	f.call(t, "PUT", path, `{"enabled":true}`, 200)
+	marker := filepath.Join(f.directory, "activation-failed")
+	if err := os.WriteFile(marker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A new Host runtime restores saved enabled state, but business activation
+	// can fail independently of the local package/dependency check.
+	if err := f.manager.runtime.Suspend(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	calls, _ := os.ReadFile(f.counter)
+	if err := f.manager.restore(t.Context()); err == nil {
+		t.Fatal("activation failure disappeared")
+	}
+	selection, exists := f.manager.store.Snapshot().Plugins.Packages["@fixture/local"]
+	if !exists || !selection.Enabled {
+		t.Fatal("business failure discarded the installed selection")
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	view := f.call(t, "PUT", path, `{"enabled":true}`, 200)
+	if len(view.Status.Instances) != 1 || view.Status.Instances[0].State != "ready" {
+		t.Fatalf("explicit enable did not retry activation: %+v", view.Status)
+	}
+	after, _ := os.ReadFile(f.counter)
+	if string(after) != string(calls) {
+		t.Fatal("business failure reinstalled local dependencies")
+	}
+}

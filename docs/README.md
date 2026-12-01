@@ -32,17 +32,28 @@ commands, use the guides above.
 | [Companion avatars](companion-avatars-plan.zh-CN.md) | Eight local character choices, four poses and mobile main-chat activity |
 | [Main chat and first run](main-chat-and-first-run-plan.zh-CN.md) | Main Session, greeting, model checks and default plugins |
 | [Agent Presets](agent-preset-go-plan.zh-CN.md) | Implemented Go registry, immutable bindings and per-Agent capability composition |
+| [Host-owned user settings](host-account-settings-plan.zh-CN.md) | Implemented Redis boundary, Host JSON settings, credentials and migration |
+| [Model OAuth](model-oauth-plan.zh-CN.md) | Implemented Host authorization, ChatGPT plan access, credentials and multi-client UX |
 | [Models and sessions](model-settings-and-session-routing-plan.zh-CN.md) | Endpoint settings and per-session model selection |
 | [Session projections](session-projection-parity-plan.zh-CN.md) | Upstream projection design, full-history scan audit and staged restoration plan |
 | [Model protocols](anthropic-model-protocol-plan.zh-CN.md) | OpenAI/Anthropic adapters and protocol selection |
 | [Long-term memory](hermes-agent-memory-design.zh-CN.md) | Memory files, prompt integration and SQLite FTS5 recall |
+| [Memory runtime context](memory-runtime-context-plan.zh-CN.md) | Saved facts as runtime snapshots, fixed system guidance and preset controls |
 | [Schedules and workspaces](schedule-parity-plan.zh-CN.md) | Delivery, working directories and archival |
+| [Spaces implementation](spaces-implementation.zh-CN.md) | Host data and APIs, React publishing, cross-platform containers and space-builder Skill |
+| [Space media](space-media-plan.zh-CN.md) | Images, video, files, streaming uploads and portable backups |
+| [Space JSON storage](space-json-storage-plan.zh-CN.md) | One JSON document, whole saves, gzip storage and shared tool-output handling |
+| [Spaces complete personal workflow](spaces-complete-flow.zh-CN.md) | Collections, builds, confirmed actions, durable refresh, recovery and zero-cost acceptance |
+| [Space design references](space-design-references.zh-CN.md) | Original awesome-design-md workspace references, initialization and retired design-Skill cleanup |
+| [Space chat cards](space-chat-cards.zh-CN.md) | ID-only showspace, shared client cache and read-only chat previews |
+| [Space execution](space-execution-plan.zh-CN.md) | Standard builds Spaces directly; actions and refresh reuse the originating conversation |
 | [Proactive assistance](proactive-discovery-plan.zh-CN.md) | Background context, wake decisions and main-chat delivery |
 | [Proactive experience evaluation](proactive-service-real-world-test-plan.zh-CN.md) | Planned week-long multi-session history and real-model observation from the user's perspective |
 | [Permissions and approvals](permission-parity-plan.zh-CN.md) | Per-session execution permissions and human approval |
 | [Host event stream](host-event-stream-plan.zh-CN.md) | Shared client stream and in-chat questions/approvals |
 | [Business plugin system](host-bridge-plugin-system-plan.zh-CN.md) | Cordis, asynchronous Host Bridge and Go core services |
 | [Default capability plugins](agent-browser-officecli-plugin-plan.zh-CN.md) | agent-browser/OfficeCLI installation, activation and Skills |
+| [Plugin installation and runtime upgrades](plugin-runtime-upgrade-plan.zh-CN.md) | Installation checks, success-only account records, one background restore attempt and unified progress |
 | [X and Google Workspace](x-google-workspace-plugin-plan.zh-CN.md) | CLI/MCP integration and plugin authorization |
 | [Gemini API CLI](gemini-api-cli-plugin-plan.zh-CN.md) | API-key configuration, media tools and Agent integration |
 | [Web search and fetch](web-tools-parity-plan.zh-CN.md) | Provider boundaries, formatting and bounded output |

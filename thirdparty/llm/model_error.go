@@ -158,7 +158,27 @@ func modelError(code ModelErrorCode, endpoint, model string, cause error) *Model
 	return &ModelError{Code: code, Endpoint: endpoint, Model: model, Phase: ModelErrorPhaseRequest, Cause: cause}
 }
 
+// Classify billing by structured status/codes only. A generic 403 or 429, or
+// an unfamiliar code mentioning quota in its message, is not enough evidence.
+func billingOrQuotaError(status int, upstreamCode string) bool {
+	if status == http.StatusPaymentRequired {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(upstreamCode)) {
+	case "insufficient_quota", "credit_balance_exhausted", "billing_error",
+		"organization_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_usage_limit_exceeded",
+		"enforced_spend_limit_reached", "allocationquota.freetieronly",
+		"insufficient_balance", "insufficientbalance", "arrearage",
+		"prepaidbilloverdue", "postpaidbilloverdue", "budgetlimitexceeded":
+		return true
+	}
+	return false
+}
+
 func classifyModelError(endpoint, model string, status int, upstreamCode, message string, cause error) *ModelError {
+	if billingOrQuotaError(status, upstreamCode) {
+		return modelError(ModelErrorBillingOrQuotaExhausted, endpoint, model, cause)
+	}
 	text := strings.ToLower(strings.Join([]string{upstreamCode, message}, " "))
 	code := ModelErrorUnknown
 	switch {
@@ -170,17 +190,6 @@ func classifyModelError(endpoint, model string, status int, upstreamCode, messag
 		code = ModelErrorUpstreamStreamTruncated
 	case containsAny(text, "invalid api key", "invalid_api_key", "authentication", "unauthorized", "incorrect api key"):
 		code = ModelErrorAuthenticationFailed
-	case containsAny(
-		text,
-		"arrearage",
-		"insufficient balance",
-		"insufficient_balance",
-		"free tier has been exhausted",
-		"quota exhausted",
-		"余额不足",
-		"免费额度用尽",
-	):
-		code = ModelErrorBillingOrQuotaExhausted
 	case containsAny(text, "permission denied", "accessdenied", "access denied", "forbidden", "model.accessdenied"):
 		code = ModelErrorPermissionDenied
 	case containsAny(text, "datainspectionfailed", "data_inspection_failed", "sensitive content", "inappropriate content", "content policy", "content_policy", "refusal"):

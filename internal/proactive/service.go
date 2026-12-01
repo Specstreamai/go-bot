@@ -108,7 +108,7 @@ func (s *Service) signal() {
 	}
 }
 
-// Configure receives account settings from Controller; they are not inferred
+// Configure receives committed Host account settings; they are not inferred
 // from whether a chat SSE client happens to be connected.
 func (s *Service) Configure(enabled bool, main string) error {
 	s.mu.Lock()
@@ -116,7 +116,7 @@ func (s *Service) Configure(enabled bool, main string) error {
 	configured := s.configured
 	if s.enabled == enabled && (main == "" || main == s.state.MainSessionID) {
 		s.configured = true
-		return nil // Repeated Controller synchronization is not a new trigger.
+		return nil // Reapplying the same settings is not a new trigger.
 	}
 	if main != "" {
 		if uuid.Validate(main) != nil || (s.state.MainSessionID != "" && main != s.state.MainSessionID) {

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"go-bot/extensions/catalog"
 	"go-bot/internal/config"
 	"go-bot/internal/httpapi"
 	"go-bot/internal/plugins"
@@ -55,9 +54,9 @@ func TestControllerAuthorizationUsesHostFlowsWithoutSavingAnswersInRedis(t *test
 			t.Fatal(err)
 		}
 	}
-	manager.pluginCatalog = []catalog.Entry{{CatalogEntry: plugin.CatalogEntry{ID: "fixture", Package: "@fixture/authorization", Version: "1.0.0"}, Source: plugin.Source{Type: "directory", Spec: directory}}}
-	request("POST", plugin.SettingsPath+"/packages", map[string]string{"pluginId": "fixture"}, 200)
-	request("PUT", plugin.SettingsPath+"/packages/%40fixture%2Fauthorization", map[string]bool{"enabled": true}, 200)
+	if _, err := extensions.Apply(t.Context(), plugin.RuntimeSettings{Packages: map[string]plugin.RuntimePackage{"@fixture/authorization": {Source: plugin.Source{Type: "directory", Spec: directory}}}, Instances: []plugin.InstanceConfig{{ID: "fixture", Package: "@fixture/authorization", Enabled: true}}}); err != nil {
+		t.Fatal(err)
+	}
 
 	listed := request("GET", plugin.AuthorizationPath, nil, 200)
 	if !strings.Contains(string(listed), `"key":"fixture/account"`) || !strings.Contains(string(listed), `"configured":false`) {
@@ -142,7 +141,6 @@ func TestControllerDisconnectsNativeAuthorizationWithoutCredentialPlaceholder(t 
 	defer host.Close()
 	store := &memoryStore{records: map[string]Account{"alice": {DesiredState: running, HostToken: "native-host", HostEndpoint: host.URL}}}
 	manager := New(config.Default(), nil, store)
-	manager.pluginCatalog = []catalog.Entry{{CatalogEntry: plugin.CatalogEntry{ID: "native", Package: "@fixture/native", Version: "1.0.0"}, Source: plugin.Source{Type: "directory", Spec: directory}}}
 	request := func(method, path string, input any, status int) json.RawMessage {
 		t.Helper()
 		body, _ := json.Marshal(input)
@@ -155,8 +153,9 @@ func TestControllerDisconnectsNativeAuthorizationWithoutCredentialPlaceholder(t 
 		}
 		return out.Body.Bytes()
 	}
-	request("POST", plugin.SettingsPath+"/packages", map[string]string{"pluginId": "native"}, 200)
-	request("PUT", plugin.SettingsPath+"/packages/%40fixture%2Fnative", map[string]bool{"enabled": true}, 200)
+	if _, err := extensions.Apply(t.Context(), plugin.RuntimeSettings{Packages: map[string]plugin.RuntimePackage{"@fixture/native": {Source: plugin.Source{Type: "directory", Spec: directory}}}, Instances: []plugin.InstanceConfig{{ID: "native", Package: "@fixture/native", Enabled: true}}}); err != nil {
+		t.Fatal(err)
+	}
 	listed := request("GET", plugin.AuthorizationPath, nil, 200)
 	if !strings.Contains(string(listed), `"canDisconnect":true`) || !strings.Contains(string(listed), `"configured":false`) {
 		t.Fatal(string(listed))

@@ -98,3 +98,37 @@ func TestLLMStreamProjectionMarksCompletedEmptyResponseAsFailedAttempt(t *testin
 		t.Fatalf("empty response finished as success: %#v", chunks)
 	}
 }
+
+func TestLLMStreamProjectionMatchesTerminalItemsByIdentity(t *testing.T) {
+	var chunks []ModelStreamChunk
+	p := newLLMStreamProjection(llm.Responses, func(c ModelStreamChunk) error { chunks = append(chunks, c); return nil })
+	reasoning := llm.Item{ID: "reasoning-1", Type: "reasoning", Content: []llm.ContentBlock{{Type: "text", Text: "checking"}}}
+	call := llm.Item{ID: "tool-item-1", Type: "tool_call", CallID: "call-1", Name: "inspect", Arguments: "{}"}
+	text := llm.Item{ID: "message-1", Type: "message", Content: []llm.ContentBlock{{Type: "text", Text: "\n\n"}}}
+	events := []llm.StreamEvent{
+		{Type: "response.reasoning_text.delta", OutputIndex: 0, Item: &reasoning, Delta: "checking"},
+		{Type: "response.output_item.added", OutputIndex: 1, Item: &call},
+		{Type: "response.function_call_arguments.delta", OutputIndex: 1, Item: &call, Delta: "{}"},
+		{Type: "response.output_item.done", OutputIndex: 0, Item: &reasoning},
+		{Type: "response.output_text.delta", OutputIndex: 2, Item: &text, Delta: "\n\n"},
+		{Type: "response.output_item.done", OutputIndex: 2, Item: &text},
+		{Type: "response.output_item.done", OutputIndex: 1, Item: &call},
+		// Compatible providers can arrange the final array differently from the
+		// order in which items were streamed. IDs, not final ordinals, identify them.
+		{Type: "response.completed", Response: &llm.Response{Status: "completed", Output: []llm.Item{reasoning, text, call}}},
+	}
+	for _, event := range events {
+		if err := p.push(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ends := 0
+	for _, chunk := range chunks {
+		if chunk["type"] == "block-end" {
+			ends++
+		}
+	}
+	if ends != 3 || chunks[len(chunks)-1]["reason"].(ModelStreamChunk)["kind"] != "tool-calls" {
+		t.Fatalf("bad settlement: %#v", chunks)
+	}
+}

@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 
@@ -31,28 +32,32 @@ func (s *hostImageGeneration) handle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if err := s.configure(settings); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+func (s *hostImageGeneration) configure(settings providersettings.Selection) error {
 	if settings.Provider == "" {
 		settings.Provider = imageproviders.Default
 	}
 	if !imageproviders.Supports(settings.Provider) || (settings.Model != "" && !providersettings.ValidModel(settings.Model)) {
-		http.Error(w, "invalid image generation settings", http.StatusBadRequest)
-		return
+		return errors.New("invalid image generation settings")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.selection == settings {
-		w.WriteHeader(http.StatusNoContent)
-		return
+		return nil
 	}
 	var provider imageproviders.Generator
 	if settings.APIKey != "" {
 		var err error
 		provider, err = imageproviders.New(settings.Provider, settings.Credential)
 		if err != nil {
-			http.Error(w, "invalid image generation settings", http.StatusBadRequest)
-			return
+			return errors.New("invalid image generation settings")
 		}
 	}
 	s.provider, s.selection = provider, settings
-	w.WriteHeader(http.StatusNoContent)
+	return nil
 }

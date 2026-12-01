@@ -81,8 +81,11 @@ func serveWeb(w http.ResponseWriter, r *http.Request, files fs.FS) bool {
 		http.FileServerFS(files).ServeHTTP(w, r)
 		return true
 	}
-	if r.URL.Path != "/" && r.URL.Path != "/settings/models" && r.URL.Path != "/settings/web-search" && r.URL.Path != "/settings/image-generation" && r.URL.Path != "/settings/proactive" && r.URL.Path != "/plugins" {
+	if r.URL.Path != "/" && r.URL.Path != "/spaces" && r.URL.Path != "/settings/models" && r.URL.Path != "/settings/web-search" && r.URL.Path != "/settings/image-generation" && r.URL.Path != "/settings/proactive" && r.URL.Path != "/plugins" {
 		id, chat := strings.CutPrefix(r.URL.Path, "/chat/")
+		if spaceID, space := strings.CutPrefix(r.URL.Path, "/spaces/"); space {
+			id, chat = spaceID, true
+		}
 		if !chat || len(id) != 36 || uuid.Validate(id) != nil {
 			return false
 		}
@@ -95,7 +98,7 @@ func serveWeb(w http.ResponseWriter, r *http.Request, files fs.FS) bool {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; img-src 'self' blob: data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(data))
 	return true
 }

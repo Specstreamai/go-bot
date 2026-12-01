@@ -82,9 +82,7 @@ func TestDockerProactiveQuietTimedNotifyAndRecovery(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if err := manager.Store.SaveProactiveSettings(ctx, manager.account, proactive.Settings{Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
+
 	server := httptest.NewServer(manager.Handler())
 	defer server.Close()
 	call := func(method, path, body string, want int) []byte {
@@ -105,6 +103,10 @@ func TestDockerProactiveQuietTimedNotifyAndRecovery(t *testing.T) {
 		}
 		return data
 	}
+	if err := manager.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	call("PUT", "/v1/settings/proactive", `{"enabled":true}`, 200)
 	var main struct {
 		MainSessionID string `json:"mainSessionId"`
 	}

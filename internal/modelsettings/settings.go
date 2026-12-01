@@ -1,13 +1,10 @@
-// Package modelsettings defines the model catalog shared by Controller and Host.
+// Package modelsettings defines runtime model catalogs and session selections.
 package modelsettings
 
 import (
 	"errors"
 	"slices"
 )
-
-const InternalPath = "/internal/host/model-settings"
-const ScheduledSelectionPrefix = InternalPath + "/scheduled/"
 
 var ErrUnconfigured = errors.New("model_unconfigured")
 var ErrUnavailable = errors.New("model_unavailable")
@@ -35,12 +32,22 @@ func ValidProtocol(value string) bool {
 	return value == Responses || value == AnthropicMessages
 }
 
+const APIKeyAuth = "api-key"
+const OAuthAuth = "oauth"
+const OpenAIProvider = "openai-chatgpt"
+
 type Endpoint struct {
-	Protocol string   `json:"protocol"`
-	Name     string   `json:"name"`
-	BaseURL  string   `json:"baseUrl"`
-	APIKey   string   `json:"apiKey"`
-	Models   []string `json:"models"`
+	AuthType                    string   `json:"authType,omitempty"`
+	Provider                    string   `json:"provider,omitempty"`
+	CredentialKey               string   `json:"-"`
+	ConnectionStatus            string   `json:"-"`
+	AccountLabel                string   `json:"-"`
+	PlanUsageNoticeAcknowledged bool     `json:"-"`
+	Protocol                    string   `json:"protocol"`
+	Name                        string   `json:"name"`
+	BaseURL                     string   `json:"baseUrl"`
+	APIKey                      string   `json:"apiKey"`
+	Models                      []string `json:"models"`
 }
 
 type Catalog struct {
@@ -61,7 +68,7 @@ func (c Catalog) Resolve(selection Selection) (Endpoint, error) {
 		return Endpoint{}, ErrUnconfigured
 	}
 	endpoint, ok := c.Endpoints[selection.EndpointID]
-	if !ok || !ValidProtocol(endpoint.Protocol) || endpoint.BaseURL == "" || endpoint.APIKey == "" || !slices.Contains(endpoint.Models, selection.ModelID) {
+	if !ok || !ValidProtocol(endpoint.Protocol) || endpoint.BaseURL == "" || !endpoint.Authenticated() || !slices.Contains(endpoint.Models, selection.ModelID) {
 		return Endpoint{}, ErrUnavailable
 	}
 	return endpoint, nil
@@ -70,5 +77,18 @@ func (c Catalog) Resolve(selection Selection) (Endpoint, error) {
 type Snapshot struct {
 	Catalog  Catalog              `json:"catalog"`
 	Sessions map[string]Selection `json:"sessions"`
-	Revision int64                `json:"revision"`
+}
+
+func (e Endpoint) Authenticated() bool {
+	if e.AuthType == OAuthAuth {
+		return e.Provider == OpenAIProvider && e.ConnectionStatus == "connected"
+	}
+	return (e.AuthType == "" || e.AuthType == APIKeyAuth) && e.APIKey != ""
+}
+
+func NormalizeAuthType(value string) string {
+	if value == "" {
+		return APIKeyAuth
+	}
+	return value
 }

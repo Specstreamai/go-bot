@@ -142,6 +142,9 @@ func TestNativeInstructionsRebuildBeforeOverflowRetry(t *testing.T) {
 		Content: map[string]string{".\x00AGENTS.md": "retry guidance"},
 	}
 	loop.SetInstructionProvider(func(context.Context, []string) (NativeInstructionSnapshot, error) { return guidance, nil })
+	loop.SetRuntimeContextSource(func(context.Context, string) ([]RuntimeContextSection, error) {
+		return []RuntimeContextSection{{Name: "memory:notes", Source: "builtin:memory", Text: "CURRENT_OVERFLOW_MEMORY"}}, nil
+	})
 	for index := 0; index < 3; index++ {
 		if answer, err := loop.RunTextTurn(context.Background(), strings.Repeat("a", 1600)); err != nil || answer != "ack" {
 			t.Fatalf("seed turn %d = %q, %v", index, answer, err)
@@ -153,13 +156,14 @@ func TestNativeInstructionsRebuildBeforeOverflowRetry(t *testing.T) {
 	if len(model.normalRequests) != 5 {
 		t.Fatalf("normal requests = %d", len(model.normalRequests))
 	}
-	var sawGuidance, sawCheckpoint bool
+	var sawGuidance, sawCheckpoint, sawMemory bool
 	for _, message := range model.normalRequests[4] {
 		sawGuidance = sawGuidance || strings.Contains(message.Content, "retry guidance")
+		sawMemory = sawMemory || (message.Role == "user" && strings.HasPrefix(message.Content, "Current runtime context.") && strings.Contains(message.Content, "CURRENT_OVERFLOW_MEMORY"))
 		sawCheckpoint = sawCheckpoint || strings.Contains(message.Content, "<compacted-summary>")
 	}
-	if !sawGuidance || !sawCheckpoint {
-		t.Fatalf("overflow retry: guidance=%t checkpoint=%t", sawGuidance, sawCheckpoint)
+	if !sawGuidance || !sawCheckpoint || !sawMemory {
+		t.Fatalf("overflow retry: guidance=%t checkpoint=%t memory=%t", sawGuidance, sawCheckpoint, sawMemory)
 	}
 	if err := sessionformat.ValidateV4Relationships(s.Events()); err != nil {
 		t.Fatal(err)

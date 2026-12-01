@@ -106,6 +106,21 @@ func testMemoryAndHistoryRebuild(t *testing.T, profile, account, fixtureURL stri
 			}
 		}
 		prompt := systemPrompt.String()
+		var runtimeMemory string
+		for _, item := range body.Input {
+			if item.Role != "user" {
+				continue
+			}
+			for _, part := range item.Content {
+				if strings.HasPrefix(part.Text, "Current runtime context.") {
+					runtimeMemory = part.Text
+				}
+			}
+		}
+		if strings.Contains(prompt, "日报用中文") {
+			t.Error("saved memory content was elevated to system")
+		}
+
 		if !strings.Contains(prompt, "You have persistent memory across sessions") || !strings.Contains(prompt, "look it up with session_search") {
 			t.Error("model request did not explain the available memory capabilities")
 		}
@@ -114,7 +129,7 @@ func testMemoryAndHistoryRebuild(t *testing.T, profile, account, fixtureURL stri
 		output := done
 		if strings.Contains(string(raw), "Remember that") {
 			if strings.Contains(string(raw), "fc-remember") || strings.Contains(string(raw), "function_call_output") {
-				sawMemory.Store(strings.Contains(prompt, "User preferences (") && strings.Contains(prompt, "日报用中文"))
+				sawMemory.Store(strings.Contains(runtimeMemory, "User preferences (") && strings.Contains(runtimeMemory, "日报用中文"))
 			} else {
 				output = webCall("remember", "memory", `{"target":"user","operations":[{"action":"add","content":"日报用中文"}]}`)
 			}
@@ -152,13 +167,13 @@ func testMemoryAndHistoryRebuild(t *testing.T, profile, account, fixtureURL stri
 					strings.Contains(result.Sessions[0].Match.Content, "归档清单"))
 			} else if otherAccount {
 				isolatedAccount.Store(result.Mode == "discover" && len(result.Sessions) == 0 &&
-					!strings.Contains(prompt, "日报用中文"))
+					!strings.Contains(runtimeMemory, "日报用中文"))
 			} else if afterArchive {
 				excludedArchived.Store(result.Mode == "discover" && len(result.Sessions) == 0)
 			} else {
 				foundHistory.Store(len(result.Sessions) == 1 && result.Sessions[0].Match != nil &&
 					strings.Contains(result.Sessions[0].Match.Content, "挂载卷"))
-				restoredMemory.Store(strings.Contains(prompt, "日报用中文"))
+				restoredMemory.Store(strings.Contains(runtimeMemory, "日报用中文"))
 			}
 		}
 		payload, _ := json.Marshal(map[string]any{"type": "response.completed", "response": map[string]any{

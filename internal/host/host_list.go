@@ -18,6 +18,10 @@ func defaultSessionWorkspace(root, id string) string {
 }
 
 func topLevelSession(header sessionformat.Header) bool {
+	return readableHostSession(header)
+}
+
+func readableHostSession(header sessionformat.Header) bool {
 	return header.ParentSession == "" && header.Origin != "subagent" && header.AgentPreset != proactive.PresetID
 }
 
@@ -34,7 +38,7 @@ func findHostSession(ctx context.Context, root, id string) (sessionformat.Header
 		return sessionformat.Header{}, err
 	}
 	header, err := sessionformat.ReadProjectHeader(ctx, logs, key, id)
-	if err == nil && topLevelSession(header) {
+	if err == nil && readableHostSession(header) {
 		return header, nil
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -55,7 +59,7 @@ func findHostSession(ctx context.Context, root, id string) (sessionformat.Header
 		if err != nil {
 			return sessionformat.Header{}, err
 		}
-		if topLevelSession(header) {
+		if readableHostSession(header) {
 			return header, nil
 		}
 	}

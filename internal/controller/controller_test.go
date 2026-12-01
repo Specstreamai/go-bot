@@ -12,10 +12,7 @@ import (
 	"time"
 
 	"go-bot/internal/config"
-	"go-bot/internal/modelsettings"
 	proactive "go-bot/internal/proactivesettings"
-	"go-bot/internal/providersettings"
-	"go-bot/plugin"
 	"go-bot/runtime"
 )
 
@@ -23,7 +20,6 @@ type memoryStore struct {
 	clients map[string]map[string]clientRecord
 	mu      sync.Mutex
 	records map[string]Account
-	models  map[string]modelsettings.Snapshot
 }
 
 func (s *memoryStore) Create(_ context.Context, id string, account Account) error {
@@ -47,53 +43,8 @@ func (s *memoryStore) Get(_ context.Context, id string) (Account, error) {
 func (s *memoryStore) Save(_ context.Context, id string, account Account) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	saved := s.records[id]
-	account.WebSearch = saved.WebSearch
-	account.ImageGeneration = saved.ImageGeneration
-	account.Plugins = saved.Plugins
-	account.Proactive = saved.Proactive
+
 	s.records[id] = account
-	return nil
-}
-
-func (s *memoryStore) SaveProactiveSettings(_ context.Context, id string, settings proactive.Settings) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	record, ok := s.records[id]
-	if !ok {
-		return ErrAccountNotFound
-	}
-	record.Proactive = &settings
-	s.records[id] = record
-	return nil
-}
-
-func (s *memoryStore) SavePluginSettings(_ context.Context, id string, settings plugin.Settings) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	record, ok := s.records[id]
-	if !ok {
-		return ErrAccountNotFound
-	}
-	settings = settings.Clone()
-	record.Plugins = &settings
-	s.records[id] = record
-	return nil
-}
-
-func (s *memoryStore) SaveProviderSettings(_ context.Context, id, field string, settings providersettings.Settings) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	record := s.records[id]
-	switch field {
-	case webSearchField:
-		record.WebSearch = &settings
-	case imageGenerationField:
-		record.ImageGeneration = &settings
-	default:
-		return errors.New("invalid provider settings field")
-	}
-	s.records[id] = record
 	return nil
 }
 
@@ -192,12 +143,6 @@ func controlReply(w http.ResponseWriter, r *http.Request) bool {
 	case proactive.InternalPath:
 		if r.Method == http.MethodGet {
 			_, _ = w.Write([]byte(`{"enabled":true,"phase":"waiting"}`))
-		} else {
-			w.WriteHeader(http.StatusNoContent)
-		}
-	case modelsettings.InternalPath:
-		if r.Method == http.MethodGet {
-			_, _ = w.Write([]byte(`{"revision":0}`))
 		} else {
 			w.WriteHeader(http.StatusNoContent)
 		}
@@ -435,116 +380,4 @@ func TestECIStopTimeoutKeepsInstanceForExplicitRetry(t *testing.T) {
 	if after.HostID != "" || after.DesiredState != stopped || driver.deleteCalls != 2 {
 		t.Fatal("explicit retry did not confirm release and clear the instance")
 	}
-}
-
-func TestModelSettingsWaitForHostAndReportSavedChanges(t *testing.T) {
-	var revision int64
-	var reject bool
-	var mu sync.Mutex
-	manager := newTestManager(t, "docker", &fakeDriver{}, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != modelsettings.InternalPath {
-			controlReply(w, r)
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if r.Method == http.MethodGet {
-			_ = json.NewEncoder(w).Encode(map[string]int64{"revision": revision})
-			return
-		}
-		if reject {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		var snapshot modelsettings.Snapshot
-		if err := json.NewDecoder(r.Body).Decode(&snapshot); err != nil {
-			t.Error(err)
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		revision = snapshot.Revision
-		w.WriteHeader(http.StatusNoContent)
-	})
-	if err := manager.CreateAccount(t.Context(), "alice"); err != nil {
-		t.Fatal(err)
-	}
-	out := controllerCall(manager, "POST", settingsPath+"/endpoints", "alice", `{"name":"Fixture","baseUrl":"https://models.example/v1","apiKey":"fixture","models":["first"]}`)
-	var endpoint struct{ EndpointID string }
-	if out.Code != http.StatusCreated || json.Unmarshal(out.Body.Bytes(), &endpoint) != nil || endpoint.EndpointID == "" {
-		t.Fatalf("save while stopped: %d %s", out.Code, out.Body)
-	}
-	if err := manager.Ensure(t.Context(), "alice"); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	if revision != 1 {
-		mu.Unlock()
-		t.Fatal("opening the account did not apply the saved settings")
-	}
-	reject = true
-	mu.Unlock()
-	path := settingsPath + "/endpoints/" + endpoint.EndpointID
-	out = controllerCall(manager, "PATCH", path, "alice", `{"models":["second"]}`)
-	if out.Code != http.StatusServiceUnavailable || !strings.Contains(out.Body.String(), settingsSavedHostApplyFailed) {
-		t.Fatalf("unconfirmed apply: %d %s", out.Code, out.Body)
-	}
-	state, err := manager.Store.LoadModels(t.Context(), "alice")
-	if err != nil || state.Catalog.Default().ModelID != "second" {
-		t.Fatalf("settings were not saved: %v", err)
-	}
-	mu.Lock()
-	reject = false
-	mu.Unlock()
-	out = controllerCall(manager, "POST", "/v1/sessions/3a45e598-70cb-4654-9336-63df17360a20/messages", "alice", `{"content":"hello"}`)
-	if out.Code != http.StatusServiceUnavailable || !strings.Contains(out.Body.String(), "host_model_settings_unavailable") {
-		t.Fatalf("a message should report stale settings without applying them: %d %s", out.Code, out.Body)
-	}
-	out = controllerCall(manager, "PATCH", path, "alice", `{"models":["second"]}`)
-	if out.Code != http.StatusOK {
-		t.Fatalf("explicit settings retry: %d %s", out.Code, out.Body)
-	}
-	state, _ = manager.Store.LoadModels(t.Context(), "alice")
-	mu.Lock()
-	defer mu.Unlock()
-	if revision != state.Revision {
-		t.Fatal("successful settings response preceded Host acknowledgment")
-	}
-}
-
-func (s *memoryStore) LoadModels(_ context.Context, id string) (modelsettings.Snapshot, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	raw, _ := json.Marshal(s.models[id])
-	var snapshot modelsettings.Snapshot
-	_ = json.Unmarshal(raw, &snapshot)
-	if snapshot.Sessions == nil {
-		snapshot.Sessions = make(map[string]modelsettings.Selection)
-	}
-	return snapshot, nil
-}
-
-func (s *memoryStore) SaveModelCatalog(_ context.Context, id string, catalog modelsettings.Catalog) (int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.models == nil {
-		s.models = make(map[string]modelsettings.Snapshot)
-	}
-	state := s.models[id]
-	state.Catalog = catalog
-	state.Revision++
-	s.models[id] = state
-	return state.Revision, nil
-}
-
-func (s *memoryStore) SaveSessionModel(_ context.Context, id, sessionID string, choice modelsettings.Selection) (int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	state := s.models[id]
-	if state.Sessions == nil {
-		state.Sessions = make(map[string]modelsettings.Selection)
-	}
-	state.Sessions[sessionID] = choice
-	state.Revision++
-	s.models[id] = state
-	return state.Revision, nil
 }

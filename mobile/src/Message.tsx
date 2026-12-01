@@ -1,4 +1,5 @@
 import { CompanionImage } from './Companion'
+import { SpaceCard } from './SpaceCard'
 import { useLocale } from './locale'
 import { useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
@@ -11,7 +12,7 @@ import { FileTile, Images, ImageTools, type Preview } from './MessageMedia'
 export type { Preview } from './MessageMedia'
 import { accent, edge, glass, Hint, ink, muted, s, userBubble } from './messageTheme'
 
-export function MessageView({ api, id, message, results, openImage, generating = false }: { api: Controller; id: string; message: Item; results: Transcript['toolResults']; openImage: (image: Preview) => void; generating?: boolean }) {
+export function MessageView({ api, id, message, results, openImage, onOpenSpace, generating = false }: { api: Controller; id: string; message: Item; results: Transcript['toolResults']; openImage: (image: Preview) => void; generating?: boolean; onOpenSpace: (id: string) => void }) {
   const { t } = useLocale()
   if (message.role === 'notice') return <View style={styles.notice}><Hint>{message.blocks.map(block => block.type === 'text' ? t(block.text) : '').join(' ')}</Hint></View>
   const user = message.role === 'user'
@@ -22,6 +23,7 @@ export function MessageView({ api, id, message, results, openImage, generating =
     </View>}
     <View style={[styles.content, user && styles.bubble]}>
       {groupDisplayBlocks(messageBlocksForDisplay(message), results).map(block => {
+        if (block.type === 'space') return <SpaceCard key={block.id} space={block.space} onOpen={onOpenSpace} />
         if (block.type === 'text') return <View key={block.id}><MarkdownText text={block.text} /></View>
         if (block.type === 'video') return block.file.source === 'presented' && <ChatVideo key={block.id} api={api} sessionId={id} path={block.file.path} name={block.name} description={block.description} />
         if (block.type === 'file') {

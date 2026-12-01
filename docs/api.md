@@ -71,10 +71,13 @@ the order stored in the session log and passed to the model. Both clients show
 user attachments above the text; assistant block order is preserved.
 
 For `POST /v1/accounts`, send `{"userId":"alice"}`. Account creation returns
-the name with HTTP 201. Model settings are available before the Host starts.
+the name with HTTP 201. User settings are owned by the Host and require it to be running.
+Controller keeps Host lifecycle/routing and client presence in Redis. The Host stores
+configuration in `.dsh/storages/account.json` and service secrets in the shared
+`.dsh/.credentials.yaml`; public responses expose key presence only.
 
-Account creation reserves one `mainSessionId` and selects OfficeCLI and agent-browser
-for automatic installation. `POST /v1/host/start` accepts an optional
+The Host initializes one stable `mainSessionId` and selects OfficeCLI and agent-browser
+for automatic installation when a new account volume is first opened. `POST /v1/host/start` accepts an optional
 `{"welcomeLocale":"zh-CN"}` (`en` is the default). Supported welcome locales are
 `en`, `zh-CN`, `zh-TW`, `es`, `ja`, `pt-BR`, `fr`, `de` and `ko`.
 It returns HTTP 200 with
@@ -145,10 +148,12 @@ responses. Unsupported codecs fall back to a download option.
 The first configured endpoint becomes the account default. Its first model
 is used when creating a session. A missing or invalid default produces
 `409 model_default_required` before the Host creates a session. A session
-selection applies at the next turn boundary. Settings requests wait for a running Host to apply saved changes. A response
-of `503 settings_saved_host_apply_failed` means Redis saved the change and the
-Host could not confirm it. Reopen the account to apply the saved settings or
-submit the update again. Public model settings responses omit API keys.
+selection applies at the next turn boundary. The Host commits configuration and
+credential references before acknowledging writes. An in-progress turn retains
+its resolved route and credentials. Controller does not push model snapshots or
+check a synchronization revision. A stopped Host returns unavailable; clients
+retain unsaved form input and can reconnect before retrying. Public model settings
+responses omit API keys.
 
 The account endpoints `/v1/settings/web-search` and
 `/v1/settings/image-generation` share a settings contract.
@@ -161,21 +166,20 @@ The account endpoints `/v1/settings/web-search` and
 | `DELETE ?provider=zhipu` | Removes that key. If it was in use, the tool is unavailable until a key is added or another provider is selected. |
 
 For existing API clients, omitting `activate` keeps the original save-and-select
-behavior. The Controller stores the selected ID and credentials separately for
-each capability and account. Only the selected credentials are sent to the
-running Host. Public responses omit keys. A response of
-`503 settings_saved_host_apply_failed` means the setting was saved but the
-running Host did not confirm it. Retry or reopen the account.
+behavior. The Host stores the selected provider and models in account.json and
+API keys as credentials records for each capability and account. It rebuilds the
+selected provider when settings or referenced credentials change. Controller
+proxies requests without persisting keys. Public responses omit keys.
 
 ## Plugins
 
-The account Redis `plugins` field contains only per-package selections:
+The Host account.json `plugins` field contains only per-package selections:
 
 ```json
 {"packages":{"@go-bot/plugin-officecli":{"catalogId":"officecli","version":"0.1.0","enabled":false}}}
 ```
 
-The Controller resolves reviewed sources while sending Host-private commands.
+The Host resolves reviewed sources against the public catalog before applying its saved selection.
 Go owns installation and the core Harness; Cordis owns plugin loading and
 resource lifetimes. No Host Redis client, local plugins.json, public multi-instance
 configuration or background retry is used.
@@ -462,8 +466,9 @@ without a browser origin still work. See the [frontend README](../frontend/READM
 
 `GET /v1/settings/proactive` reads the account preference and, when the Host is
 running, its current status. It does not start a Host. `PUT` accepts exactly
-`{"enabled": true}` or `{"enabled": false}`, saves the account's Redis Hash
-field and synchronously applies it to a running Host. `503
+`{"enabled": true}` or `{"enabled": false}`, saves the preference in Host
+account.json and applies it to the local proactive service. A stopped Host
+returns unavailable. `503
 settings_saved_host_apply_failed` means the preference was saved but not applied;
 the same PUT can be retried. No run-now endpoint is provided.
 
@@ -498,3 +503,15 @@ and stays unchanged on an existing endpoint. GET settings returns protocol and
 `{ "endpointId": "...", "modelId": "..." }` through its `/model` endpoint.
 Base URLs include the API prefix, such as `/v1`, but exclude `/messages` or
 `/responses`. See [model provider configuration](providers.md#language-models).
+
+## Spaces
+
+Space metadata includes a display `title` and business `type`: dashboard, travel, shopping, reading, work, finance, health, game or other (default). Create/update accept `type`; clients map it to navigation icons without backend icon-library dependencies. Names retain their original language, and renaming does not infer a new type.
+
+Personal React/TypeScript applications are built and stored in the account Host. Controller proxies `/v1/spaces`; Web and desktop render sandboxed frames and mobile uses WebView. Spaces assume one active user client. Data and settings save directly without revision/version preconditions; release numbers identify interface history for rollback. See [base implementation](spaces-implementation.zh-CN.md), [complete workflow](spaces-complete-flow.zh-CN.md) and the [OpenAPI definition](../api/openapi.yaml). The native Agent `space` tool generates candidates; trusted clients preview/publish, confirm actions, manage refresh, roll back and restore backups. Generated pages receive scoped whole-JSON data access (2 MiB before internal gzip compression), action requests and status reads. Collection/record APIs are not exposed. An action request cannot approve its own execution. Actions and background refresh execute in the Space's originating conversation; busy requests wait, and cancellation targets only the corresponding action message. Standard exposes the native `space` tool through the existing preset-local provider and loads `space-builder` as needed. It designs, tests and publishes directly in the user's conversation, using its model and permissions. No separate Space Agent or delegation Job is created. See the [Space execution design](space-execution-plan.zh-CN.md).
+
+### Space cards and client cache
+
+`showspace({"id":"<space UUID>"})` validates a published, active Space. Its successful ordinary tool result carries `meta.space: {"id":"..."}`. Public history and live events expose that reference as `tool/result.data.space`. Clients replace the successful tool tile with a read-only Space card. The journal retains only the reference; no screenshots, HTML or business data are copied into the message.
+
+`GET /v1/spaces/{id}/view` returns `{space, html, data, state}` for account-scoped local caching. Web/Desktop use IndexedDB; mobile uses application files. Historical cards only fetch missing cache entries, and concurrent requests for the same ID are shared. New `showspace` events refresh once using existing session/event sequence identifiers for replay deduplication. Clicking a card opens the existing Space page from cache; a sidebar selection displays the cache immediately and refreshes in the background. A failed refresh retains the cached interface. Successful page saves update the same cached JSON. Chat frames cannot save or invoke actions, and their bridge reads come from cache.

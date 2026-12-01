@@ -21,6 +21,7 @@ Teams can use Alibaba Cloud Elastic Container Instance (ECI) to build their
 own personal agent products, with a dedicated Host for each account, optional
 persistent storage, and room for their own frontends and service integrations.
 
+- **Personal Spaces.** Describe the dashboard, planner, or tool you need. Go Bot builds an interactive Space just for you, which you can keep refining through conversation.
 - **Web research and browser automation.** Search the web through a configured provider. Use Chromium to navigate pages, interact with forms, and capture screenshots.
 - **Image generation and editing.** Generate images from text or use uploaded images as references. Results appear directly in chat.
 - **Office documents.** Read, create, and edit Word, PowerPoint, and Excel files with OfficeCLI, and deliver them as downloadable attachments.
@@ -49,6 +50,21 @@ Desktop clients connect to a Controller running on the same computer;
 iOS and Android connect to a reachable Controller URL. Start Controller with the
 [Quickstart](#quickstart). The [Web client](#web-and-desktop) is included with Controller
 and opens in your browser without a separate download.
+
+## New feature: Spaces, made for you
+
+**Your own Space, customized by you.** Describe what you need in everyday language,
+and turn an idea into a personal dashboard, planner, or interactive tool inside Go Bot.
+Bring together the things that matter to you, in a way that fits your life.
+
+Start with a family hub for daily plans, shared tasks, spending, and trips—or create
+something entirely your own. Open it from the conversation or sidebar, use it directly,
+and keep your updates saved. When your needs change, tell Go Bot what to adjust:
+the layout, the content, or the features. Your Space grows with you.
+
+[![Watch the Family Life Space demo](docs/showcase/mobile/spaces-family-life-en.jpg)](docs/showcase/mobile/spaces-family-life-en.mp4)
+
+[Watch the demo](docs/showcase/mobile/spaces-family-life-en.mp4) · From a conversation to a working Family Life Space.
 
 ## Demos
 

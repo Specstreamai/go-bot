@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, LoaderCircle, MoreHorizontal, Plus, Puzzle, RefreshCw, Trash2 } from 'lucide-react'
-import { getPlugins, installPackage, removePackage, restartPlugins, setPluginEnabled, updatePackage, type CatalogEntry } from '../api/extensions'
+import { getPlugins, installPackage, removePackage, setPluginEnabled, updatePackage, type CatalogEntry } from '../api/extensions'
 import type { TranscriptCache } from '../chat/transcriptCache'
 import { useLocale } from '../locale'
 import { ExtensionFeedback, ExtensionLoading, ExtensionState, useManagedView } from './shared'
@@ -14,12 +14,12 @@ import { PluginIcon } from './PluginIcon'
 export function Plugins({ userId, cache, selected, onSelect }: { userId: string; cache: TranscriptCache; selected?: string; onSelect: (name: string | undefined) => void }) {
  const { t, language } = useLocale(), confirm = useExtensionConfirm(), managed = useManagedView(userId, getPlugins, cache)
  const { view, busy, run } = managed
- const selectedBusy = !!selected && busy.endsWith(':' + selected)
+ const selectedBusy = !!selected && (busy.endsWith(':' + selected) || view?.status.instances.some(row => row.package === selected && row.state === 'installing'))
  const busyName = view?.catalog.find(row => busy.endsWith(':' + row.package))?.name
  const [tab, setTab] = useState<'market' | 'installed'>('market'), [menu, setMenu] = useState<string>()
  const menuRef = useRef<HTMLDivElement>(null), menuTrigger = useRef<HTMLButtonElement | null>(null)
  const detailHeading = useRef<HTMLHeadingElement>(null)
- const names = Object.keys(view?.settings.packages ?? {}).sort()
+ const names = [...new Set([...Object.keys(view?.settings.packages ?? {}), ...(view?.status.instances.filter(row => row.state === 'installing').map(row => row.package) ?? [])])].sort()
  useEffect(() => {
   if (!menu) return
   const outside = (event: PointerEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenu(undefined) }
@@ -49,7 +49,6 @@ export function Plugins({ userId, cache, selected, onSelect }: { userId: string;
   {menu === name && <div className="plugin-action-menu" role="menu">
    {!selected && <button role="menuitem" onClick={() => open(name)}><ChevronRight size={16} />{t('Plugin details')}</button>}
    {view?.status.packages.find(row => row.name === name)?.availableVersion && entry && <button role="menuitem" onClick={() => { setMenu(undefined); void run('install:' + name, () => updatePackage(userId, name, entry.pluginId)) }}><RefreshCw size={16} />{t('Update plugin')}</button>}
-   {entry && <button role="menuitem" onClick={() => { setMenu(undefined); void run('install:' + name, () => updatePackage(userId, name, entry.pluginId)) }}><RefreshCw size={16} />{t('Reinstall plugin')}</button>}
    <button role="menuitem" className="danger" onClick={() => { void uninstall(name) }}><Trash2 size={16} />{t('Uninstall')}</button>
   </div>}
  </div>
@@ -61,10 +60,10 @@ export function Plugins({ userId, cache, selected, onSelect }: { userId: string;
    {release && <PluginTutorial tutorials={release.tutorials} />}
    <ExtensionFeedback error={managed.error} notice={managed.notice} />
    {busy && <p className="plugin-progress" role="status"><LoaderCircle size={15} />{busyName ? busyName + ' · ' : ''}{t(busy.startsWith('install:') ? 'Installing…' : 'Applying plugin changes…')}</p>}
-   {info?.availableVersion && release && <div className="plugin-update-banner"><div><strong>{t('Update available')}</strong><small>{info.version} → {info.availableVersion}</small></div><button className="model-secondary" disabled={!!busy} onClick={() => { void run('install:' + selected, () => updatePackage(userId, selected!, release.pluginId)) }}>{t('Update plugin')}</button></div>}
-   {!selection && release ? <button className="account-submit plugin-primary" disabled={!!busy} onClick={() => { void install(release) }}>{selectedBusy ? <LoaderCircle size={16} /> : <Plus size={16} />}{t('Install plugin')}</button> : selection && <div className="plugin-activation">
+   {info?.availableVersion && release && <div className="plugin-update-banner"><div><strong>{t('Update available')}</strong><small>{info.version} → {info.availableVersion}</small></div><button className="model-secondary" disabled={!!busy || selectedBusy} onClick={() => { void run('install:' + selected, () => updatePackage(userId, selected!, release.pluginId)) }}>{t('Update plugin')}</button></div>}
+   {!selection && release ? <button className="account-submit plugin-primary" disabled={!!busy || selectedBusy} onClick={() => { void install(release) }}>{selectedBusy ? <LoaderCircle size={16} /> : <Plus size={16} />}{t(selectedBusy ? 'Installing…' : 'Install plugin')}</button> : selection && <div className="plugin-activation">
     <div><strong>{t('Enable plugin')}</strong>{!selectedBusy && <ExtensionState state={actual?.state ?? (selection.enabled ? 'unavailable' : 'disabled')} />}</div>
-    <button type="button" className="plugin-switch" role="switch" aria-label={t('Enable plugin')} aria-checked={selection.enabled} disabled={!!busy || preparing} onClick={() => { void run('settings:' + selected, () => setPluginEnabled(userId, selected, !selection.enabled)) }}><span /></button>
+    <button type="button" className="plugin-switch" role="switch" aria-label={t('Enable plugin')} aria-checked={selection.enabled && actual?.state === 'ready'} disabled={!!busy || preparing} onClick={() => { void run('settings:' + selected, () => setPluginEnabled(userId, selected, !(selection.enabled && actual?.state === 'ready'))) }}><span /></button>
    </div>}
    {!selectedBusy && (actual?.error || view?.status.error) && <p className="extension-diagnostic" role="alert">{actual?.error || view?.status.error}</p>}
    {release && <>
@@ -88,7 +87,6 @@ export function Plugins({ userId, cache, selected, onSelect }: { userId: string;
       {busy === 'install:' + name || state?.state === 'installing' ? <span className="plugin-icon-button plugin-progress" role="status" aria-label={t('Installing…')}><LoaderCircle size={19} /></span> : saved ? more(name, entry) : <button type="button" className="plugin-icon-button" disabled={!!busy} aria-label={t('Install plugin') + ': ' + label} onClick={() => { if (entry) void install(entry) }}><Plus size={22} /></button>}
      </article>
     })}</div>
-    {tab === 'installed' && <details className="plugin-runtime-details"><summary>{t('Plugin runtime')}</summary><div className="extension-runtime"><ExtensionState state={view.status.runtime} /><button className="extension-text" disabled={!!busy} onClick={() => { void run('restart', () => restartPlugins(userId)) }}>{t('Restart')}</button></div>{view.status.error && <p className="extension-diagnostic">{view.status.error}</p>}</details>}
    </>}
   </>}
  </section>

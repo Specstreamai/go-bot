@@ -194,7 +194,6 @@ func (b *backgroundService) prepare(ctx context.Context, state proactive.State) 
 	factory.ResolveTurnModel = func(context.Context) (agent.TurnModel, error) { return b.models.backgroundRoute(state.MainSessionID) }
 	factory.Children = nil
 	factory.MemoryChanged = nil // own research does not wake itself recursively
-	factory.Limits.MaxSteps, factory.Limits.MaxToolCalls, factory.Limits.MaxModelCalls = 32, 64, 40
 	factory.ContextSource = func(ctx context.Context, _ string) ([]agent.RuntimeContextSection, error) {
 		if b.collectedVersion != b.version.Load() {
 			if err := b.collect(ctx, b.state); err != nil {

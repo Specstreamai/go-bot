@@ -13,7 +13,6 @@ import (
 
 	"go-bot/internal/config"
 	"go-bot/internal/controller"
-	"go-bot/plugin"
 	dockerapi "go-bot/thirdparty/docker"
 )
 
@@ -78,9 +77,6 @@ func TestDockerClientPresenceUsesOnlyTheUserHash(t *testing.T) {
 	}
 	if other, err := second.ClientDevices(ctx, "bob", now); err != nil || len(other) != 0 {
 		t.Fatal("account isolation", other, err)
-	}
-	if err := store.SavePluginSettings(ctx, "alice", plugin.Settings{}); err != nil {
-		t.Fatal(err)
 	}
 	if err := store.Save(ctx, "alice", controller.Account{DesiredState: "stopped"}); err != nil {
 		t.Fatal(err)

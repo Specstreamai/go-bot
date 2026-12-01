@@ -1,292 +1,52 @@
 package controller
 
 import (
-	"encoding/json"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
-
-	"go-bot/internal/config"
-	"go-bot/internal/providersettings"
 )
 
-func TestImageProviderSettingsPersistAndSync(t *testing.T) {
-	var lock sync.Mutex
-	var applied providersettings.Selection
-	reject := false
-	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		lock.Lock()
-		defer lock.Unlock()
-		if r.URL.Path != "/internal/host/image-generation" || r.Header.Get("Authorization") != "Bearer host-token" {
-			t.Error("wrong Host endpoint or credential")
-		}
-		if err := json.NewDecoder(r.Body).Decode(&applied); err != nil {
-			t.Error(err)
-		}
-		if reject {
-			w.WriteHeader(http.StatusServiceUnavailable)
+func TestUserSettingsForwardToHostWithoutControllerPersistence(t *testing.T) {
+	paths := []string{"/v1/settings/models", "/v1/settings/models/endpoints", "/v1/settings/web-search", "/v1/settings/image-generation", "/v1/settings/proactive", "/v1/settings/plugins", "/v1/host/plugins/prepare", "/v1/host/plugins/runtime/restart", "/v1/sessions/00000000-0000-4000-8000-000000000001/model"}
+	received := 0
+	manager := newTestManager(t, "docker", &fakeDriver{}, func(w http.ResponseWriter, r *http.Request) {
+		if controlReply(w, r) {
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer host.Close()
-	store := &memoryStore{records: map[string]Account{
-		"alice": {DesiredState: running, HostEndpoint: host.URL, HostToken: "host-token"},
-		"bob":   {},
-	}}
-	m := New(config.Default(), nil, store)
-	call := func(id, method, path, body string, status int) string {
-		t.Helper()
-		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		r.Host = "127.0.0.1"
-		r.Header.Set(UserHeader, id)
-		w := httptest.NewRecorder()
-		m.Handler().ServeHTTP(w, r)
-		if w.Code != status || strings.Contains(w.Body.String(), "fixture-secret") {
-			t.Fatalf("%s %s: HTTP %d", method, path, w.Code)
+		if r.Header.Get(UserHeader) != "" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			t.Error("incorrect private proxy headers")
 		}
-		return w.Body.String()
-	}
-	call("alice", http.MethodPut, imageSettingsPath, `{"provider":"unknown","model":"ep-one"}`, 400)
-	call("alice", http.MethodPut, imageSettingsPath, `{"provider":"seedream","model":"ep-one","apiKey":"fixture-secret"}`, 200)
-	lock.Lock()
-	initial := applied
-	reject = true
-	lock.Unlock()
-	if initial.Model != "ep-one" || initial.APIKey != "fixture-secret" {
-		t.Fatal("the running Host did not receive the selected model and key")
-	}
-	if got := call("alice", http.MethodPut, imageSettingsPath, `{"provider":"seedream","model":"ep-two"}`, 503); !strings.Contains(got, settingsSavedHostApplyFailed) {
-		t.Fatalf("missing apply error: %s", got)
-	}
-	if got := call("alice", http.MethodGet, imageSettingsPath, "", 200); !strings.Contains(got, "ep-two") {
-		t.Fatalf("saved model was lost after reload: %s", got)
-	}
-	lock.Lock()
-	updated := applied
-	reject = false
-	lock.Unlock()
-	saved, err := store.Get(t.Context(), "alice")
-	if err != nil || saved.ImageGeneration.Entries["seedream"].Model != "ep-two" || updated.APIKey != "fixture-secret" {
-		t.Fatal("model-only change did not preserve the key and persist")
-	}
-	if got := call("bob", http.MethodGet, imageSettingsPath, "", 200); strings.Contains(got, "ep-two") {
-		t.Fatalf("another account's model was returned: %s", got)
-	}
-	call("alice", http.MethodPut, imageSettingsPath, `{"provider":"seedream","model":"ep-two"}`, 200)
-	lock.Lock()
-	if applied.Model != "ep-two" {
-		lock.Unlock()
-		t.Fatal("explicit retry did not apply saved settings")
-	}
-	lock.Unlock()
-	removed := call("alice", http.MethodDelete, imageSettingsPath+"?provider=seedream", "", 200)
-	lock.Lock()
-	defer lock.Unlock()
-	if !strings.Contains(removed, "ep-two") || applied.APIKey != "" {
-		t.Fatal("removing the key did not clear the Host key and retain the model")
-	}
-}
-
-func TestLegacySearchProviderRecord(t *testing.T) {
-	store := &memoryStore{records: map[string]Account{
-		"alice": {WebSearch: &providersettings.Settings{APIKey: "legacy-search-key"}},
-	}}
-	m := New(config.Default(), nil, store)
-	r := httptest.NewRequest(http.MethodGet, webSearchSettingsPath, nil)
-	r.Host = "127.0.0.1"
-	r.Header.Set(UserHeader, "alice")
-	w := httptest.NewRecorder()
-	m.Handler().ServeHTTP(w, r)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"hasApiKey":true`) || strings.Contains(w.Body.String(), "legacy-search-key") {
-		t.Fatalf("legacy settings response: HTTP %d", w.Code)
-	}
-}
-
-func TestAdditionalProviderUsesTheSameSettingsContract(t *testing.T) {
-	store := &memoryStore{records: map[string]Account{
-		"alice": {WebSearch: &providersettings.Settings{APIKey: "legacy-search-key"}},
-	}}
-	m := New(config.Default(), nil, store)
-	route := searchSettings
-	route.catalog = func() []providersettings.Descriptor {
-		return append(searchSettings.catalog(), providersettings.Descriptor{ID: "fixture", Name: "Fixture Search"})
-	}
-	call := func(method, body string) string {
-		t.Helper()
-		r := httptest.NewRequest(method, webSearchSettingsPath, strings.NewReader(body))
-		w := httptest.NewRecorder()
-		m.providerSettingsHTTP(w, r, "alice", route)
-		if w.Code != 200 {
-			t.Fatalf("%s: got HTTP %d", method, w.Code)
+		b, _ := io.ReadAll(r.Body)
+		if r.Method == "PUT" && !strings.Contains(string(b), "fixture-secret") {
+			t.Error("settings body changed")
 		}
-		return w.Body.String()
+		received++
+		writeJSON(w, 200, map[string]bool{"hasApiKey": true})
+	})
+	if err := manager.CreateAccount(t.Context(), "alice"); err != nil {
+		t.Fatal(err)
 	}
-	if response := call(http.MethodGet, ""); !strings.Contains(response, "Fixture Search") {
-		t.Fatal("additional provider did not appear in the settings catalog")
+	if out := controllerCall(manager, "PUT", "/v1/settings/web-search", "alice", `{"apiKey":"fixture-secret"}`); out.Code != 503 {
+		t.Fatal("stopped Host settings unexpectedly edited")
 	}
-	if response := call(http.MethodPut, `{"provider":"fixture","apiKey":"fixture-secret"}`); !strings.Contains(response, `"provider":"fixture"`) || strings.Contains(response, "fixture-secret") {
-		t.Fatal("settings did not select the new provider and redact its key")
+	if err := manager.Ensure(t.Context(), "alice"); err != nil {
+		t.Fatal(err)
 	}
-	account, err := store.Get(t.Context(), "alice")
-	if err != nil || account.WebSearch.Entries["deepseek"].APIKey != "legacy-search-key" {
-		t.Fatal("adding a provider discarded the saved DeepSeek key")
-	}
-}
-
-func TestInternationalSearchSettingsSaveSelectAndRestore(t *testing.T) {
-	store := &memoryStore{records: map[string]Account{"alice": {}, "bob": {}}}
-	m := New(config.Default(), nil, store)
-	call := func(user, method, body string) string {
-		t.Helper()
-		r := httptest.NewRequest(method, webSearchSettingsPath, strings.NewReader(body))
-		w := httptest.NewRecorder()
-		m.providerSettingsHTTP(w, r, user, searchSettings)
-		if w.Code != 200 || strings.Contains(w.Body.String(), "fixture-secret") {
-			t.Fatalf("provider settings status=%d body=%s", w.Code, w.Body)
+	for _, path := range paths {
+		method := "PUT"
+		if strings.HasPrefix(path, "/v1/host/plugins/") {
+			method = "POST"
 		}
-		return w.Body.String()
-	}
-	catalog := call("alice", "GET", "")
-	if !strings.Contains(catalog, `"id":"brave"`) || !strings.Contains(catalog, `"id":"tavily"`) {
-		t.Fatal("new providers missing from client catalog")
-	}
-	for _, id := range []string{"tavily", "brave"} {
-		got := call("alice", "PUT", `{"provider":"`+id+`","apiKey":"`+id+`-fixture-secret","activate":false}`)
-		if !strings.Contains(got, `"provider":"deepseek"`) {
-			t.Fatal("saving an inactive key changed the chosen provider")
+		out := controllerCall(manager, method, path, "alice", `{"apiKey":"fixture-secret"}`)
+		if out.Code != 200 || strings.Contains(out.Body.String(), "fixture-secret") {
+			t.Fatalf("%s: %d", path, out.Code)
 		}
 	}
-	for _, id := range []string{"brave", "tavily"} {
-		call("alice", "PUT", `{"provider":"`+id+`","activate":true}`)
-		saved, err := store.Get(t.Context(), "alice")
-		if err != nil || saved.WebSearch.Provider != id || len(saved.WebSearch.Entries) != 2 || saved.WebSearch.Entries[id].APIKey != id+"-fixture-secret" {
-			t.Fatalf("selection/credentials not persisted: %v", err)
-		}
-		// Reopening a Controller reads the same selected provider and only key presence.
-		m = New(config.Default(), nil, store)
-		if got := call("alice", "GET", ""); !strings.Contains(got, `"provider":"`+id+`"`) || !strings.Contains(got, `"hasApiKey":true`) {
-			t.Fatal("saved settings were not restored")
-		}
+	if received != len(paths) {
+		t.Fatalf("received %d settings requests", received)
 	}
-	if got := call("bob", "GET", ""); strings.Contains(got, `"hasApiKey":true`) {
-		t.Fatal("credentials crossed accounts")
-	}
-}
-
-func TestSearchProviderSaveAndSelectAreSeparate(t *testing.T) {
-	var applied []providersettings.Selection
-	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var change providersettings.Selection
-		if r.URL.Path != "/internal/host/web-search" || r.Header.Get("Authorization") != "Bearer host-token" {
-			t.Error("wrong Host endpoint or credential")
-		}
-		if err := json.NewDecoder(r.Body).Decode(&change); err != nil {
-			t.Error(err)
-		}
-		applied = append(applied, change)
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer host.Close()
-	store := &memoryStore{records: map[string]Account{
-		"alice": {DesiredState: running, HostEndpoint: host.URL, HostToken: "host-token", WebSearch: &providersettings.Settings{APIKey: "legacy-secret"}},
-		"bob":   {},
-	}}
-	m := New(config.Default(), nil, store)
-	call := func(user, method, suffix, body string, status int) map[string]any {
-		t.Helper()
-		r := httptest.NewRequest(method, webSearchSettingsPath+suffix, strings.NewReader(body))
-		r.Host = "127.0.0.1"
-		r.Header.Set(UserHeader, user)
-		w := httptest.NewRecorder()
-		m.Handler().ServeHTTP(w, r)
-		if w.Code != status || strings.Contains(w.Body.String(), "-secret") {
-			t.Fatalf("%s: unexpected status or credential disclosure: %d", method, w.Code)
-		}
-		var result map[string]any
-		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-			t.Fatal(err)
-		}
-		return result
-	}
-	call("alice", "PUT", "", `{"provider":"doubao","activate":true}`, 400)
-	got := call("alice", "PUT", "", `{"provider":"zhipu","apiKey":"zhipu-secret","activate":false}`, 200)
-	if got["provider"] != "deepseek" || len(applied) != 0 {
-		t.Fatal("saving an inactive key changed the selection or contacted the Host")
-	}
-	got = call("alice", "PUT", "", `{"provider":"zhipu","activate":true}`, 200)
-	if got["provider"] != "zhipu" || len(applied) != 1 || applied[0].Provider != "zhipu" || applied[0].APIKey != "zhipu-secret" {
-		t.Fatal("activation did not apply the saved Zhipu credentials")
-	}
-	restarted := New(config.Default(), nil, store)
-	stored, err := restarted.Store.Get(t.Context(), "alice")
-	if err != nil || stored.WebSearch.Provider != "zhipu" || stored.WebSearch.Entries["deepseek"].APIKey != "legacy-secret" {
-		t.Fatal("provider selection or prior key was not persisted")
-	}
-	got = call("bob", "GET", "", "", 200)
-	if got["provider"] != "deepseek" || len(got["entries"].(map[string]any)) != 0 {
-		t.Fatal("settings were shared between accounts")
-	}
-	got = call("alice", "DELETE", "?provider=zhipu", "", 200)
-	if got["provider"] != "zhipu" || len(applied) != 2 || applied[1].APIKey != "" {
-		t.Fatal("removing the active key did not disable that provider on Host")
-	}
-}
-
-func TestKeyOptionalSearchProviderActivatesWithoutKey(t *testing.T) {
-	var applied []providersettings.Selection
-	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var change providersettings.Selection
-		if err := json.NewDecoder(r.Body).Decode(&change); err != nil {
-			t.Error(err)
-		}
-		applied = append(applied, change)
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer host.Close()
-	store := &memoryStore{records: map[string]Account{
-		"alice": {DesiredState: running, HostEndpoint: host.URL, HostToken: "host-token"},
-	}}
-	m := New(config.Default(), nil, store)
-	call := func(method, suffix, body string, status int) map[string]any {
-		t.Helper()
-		r := httptest.NewRequest(method, webSearchSettingsPath+suffix, strings.NewReader(body))
-		r.Host = "127.0.0.1"
-		r.Header.Set(UserHeader, "alice")
-		w := httptest.NewRecorder()
-		m.Handler().ServeHTTP(w, r)
-		if w.Code != status || strings.Contains(w.Body.String(), "-secret") {
-			t.Fatalf("%s %s: unexpected status or credential disclosure: %d %s", method, body, w.Code, w.Body)
-		}
-		var result map[string]any
-		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-			t.Fatal(err)
-		}
-		return result
-	}
-	got := call("GET", "", "", 200)
-	keyOptional := map[string]bool{}
-	for _, p := range got["providers"].([]any) {
-		entry := p.(map[string]any)
-		keyOptional[entry["id"].(string)] = entry["keyOptional"] == true
-	}
-	if got["provider"] != "deepseek" || !keyOptional["keenable"] || keyOptional["tavily"] || keyOptional["deepseek"] {
-		t.Fatalf("catalog does not mark only Keenable as key-optional, or the default moved: %v", got)
-	}
-	// Keyed providers still need a saved key before they can be used.
-	call("PUT", "", `{"provider":"tavily","activate":true}`, 400)
-	got = call("PUT", "", `{"provider":"keenable","activate":true}`, 200)
-	if got["provider"] != "keenable" || len(applied) != 1 || applied[0].Provider != "keenable" || applied[0].APIKey != "" {
-		t.Fatalf("keyless activation was not applied: %v %+v", got, applied)
-	}
-	call("PUT", "", `{"provider":"keenable","apiKey":"keenable-secret","activate":true}`, 200)
-	if len(applied) != 2 || applied[1].APIKey != "keenable-secret" {
-		t.Fatal("a saved Keenable key was not applied")
-	}
-	got = call("DELETE", "?provider=keenable", "", 200)
-	if got["provider"] != "keenable" || len(applied) != 3 || applied[2].Provider != "keenable" || applied[2].APIKey != "" {
-		t.Fatal("removing the Keenable key did not fall back to keyless use")
+	if out := controllerCall(manager, "GET", "/v1/settings/models", "missing", ""); out.Code != 404 {
+		t.Fatal("missing account was routed")
 	}
 }

@@ -4,11 +4,11 @@ import { useCompanionActivity } from '../../frontend/src/companions/useCompanion
 import { VideoViewport, notifyVideoViewport } from './VideoViewport'
 import { useLocale } from './locale'
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ComponentType, type ReactElement } from 'react'
-import { ActivityIndicator, Alert, Animated, AppState, Easing, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewProps } from 'react-native'
-import { ArrowUp, ChevronDown, Ellipsis, FileText, ImagePlus, Images, ListFilter, MessageCircle, MessageCircleQuestion, Pin, Plus, Shield, ShieldAlert, Square, X } from 'lucide-react-native'
+import { ActivityIndicator, Animated, AppState, Easing, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewProps } from 'react-native'
+import { ArrowUp, ChevronDown, FileText, ImagePlus, Images, MessageCircleQuestion, Plus, Shield, ShieldAlert, Square, X } from 'lucide-react-native'
 import { attemptMessage, groupAssistantReplies, messageText, visibleQueue, type Message } from '../../frontend/src/chat/transcript'
 import type { TranscriptCache } from '../../frontend/src/chat/transcriptCache'
-import { ApiError, Controller, problem, type ModelSelection, type SessionRow } from './api'
+import { ApiError, Controller, problem, type ModelSelection } from './api'
 import { LibrarySheet, ModelSheet, QuestionSheet } from './ChatSheets'
 import MaskedView from '@react-native-masked-view/masked-view'
 import { BlurTargetView, BlurView } from 'expo-blur'
@@ -20,7 +20,7 @@ import { HostFilesSheet } from './HostFilesSheet'
 import { ImageViewer } from './ImageViewer'
 import { addAttachments, pickPhotos, readLibrary, type LibraryEntry } from './library'
 import { MessageView, type Preview } from './Message'
-import { accent, Button, Field, edge, glass, Hint, IconButton, ink, muted, Panel, s, Sheet, SheetScroll, TintIcon, useReducedMotion, userBubble, warning, wash } from './ui'
+import { accent, Button, edge, glass, Hint, IconButton, ink, muted, Panel, s, Sheet, SheetScroll, TintIcon, useReducedMotion, userBubble, warning, wash } from './ui'
 import { ApprovalSheet, PermissionSheet, permissionNames } from './PermissionSheets'
 import type { PermissionMode } from '../../frontend/src/chat/permissions'
 import { useTranscript } from './useTranscript'
@@ -30,81 +30,24 @@ type Props = {
   api: Controller; cache: TranscriptCache; id: string; active: boolean
   preparation: 'running' | 'failed' | ''; retryPreparation: () => void
   resolving: boolean; lookupError: boolean; retryLookup: () => void
+  onOpenSpace: (id: string) => void
   bottomInset: number; openPlugins: () => void
   selectSession: (id: string) => void; onUnavailable: (id: string) => void; openModelSettings: () => void
 }
 const HeaderMask = MaskedView as unknown as ComponentType<ViewProps & { maskElement: ReactElement }>
-type Overlay = 'chats' | 'files' | 'model' | 'permission' | 'tools' | 'image' | 'file' | 'rename' | ''
+type Overlay = 'files' | 'model' | 'permission' | 'tools' | 'image' | 'file' | ''
 
-export function Chat({ api, cache, id, active, preparation, retryPreparation, resolving, lookupError, retryLookup, selectSession, onUnavailable, openModelSettings, bottomInset, openPlugins }: Props) {
+export function Chat({ api, cache, id, active, preparation, retryPreparation, resolving, lookupError, retryLookup, selectSession, onUnavailable, openModelSettings, bottomInset, openPlugins, onOpenSpace }: Props) {
   const { t } = useLocale()
   const inset = useSafeAreaInsets()
   const headerHeight = inset.top + 80
   const blurTarget = useRef<ComponentRef<typeof View>>(null)
-  const [rows, setRows] = useState<SessionRow[]>([])
-  const [renameRow, setRenameRow] = useState<SessionRow>()
-  const [renameTitle, setRenameTitle] = useState('')
-  const [renameBusy, setRenameBusy] = useState(false)
-  const [renameError, setRenameError] = useState('')
-  function chatActions(row: SessionRow, afterClose: (action: () => void) => void) {
-    if (row.isMain) return
-    Alert.alert(row.title || t('未命名会话'), undefined, [
-      {text:t('返回'),style:'cancel'},
-      {text:t('重命名会话'),onPress:()=>afterClose(()=>{setRenameRow(row);setRenameTitle(row.title || '');setRenameError('');show('rename')})},
-      {text:t('归档'),style:'destructive',onPress:()=>Alert.alert(t('归档此会话？'),t('会话将从列表隐藏。'),[
-        {text:t('返回'),style:'cancel'}, {text:t('归档'),style:'destructive',onPress:()=>void archiveChat(row)},
-      ])},
-    ])
-  }
-  async function saveTitle(close: () => void) {
-    if (!renameRow || !renameTitle.trim() || renameBusy) return
-    setRenameBusy(true);setRenameError('')
-    try {
-      const updated = await api.rename(renameRow.sessionId,renameTitle)
-      setRows(current=>current.map(row=>row.sessionId===renameRow.sessionId?{...row,title:updated.title}:row))
-      close()
-    } catch { setRenameError('无法重命名会话，请重试。') }
-    finally { setRenameBusy(false) }
-  }
-  const [, updateSummaries] = useState(0)
-  useEffect(() => cache.subscribe('@summaries', () => updateSummaries(value => value + 1)), [cache])
-
-  async function archiveChat(row: SessionRow, stopActivity = false) {
-    try {
-      await api.archive(row.sessionId, stopActivity)
-      cache.delete(row.sessionId)
-      if (row.sessionId === id) switchChat()
-      void refreshChats()
-    } catch (error) {
-      if (!stopActivity && error instanceof ApiError && ['session_has_schedule', 'session_busy'].includes(error.code)) {
-        Alert.alert(t('停止并归档会话？'), t('将停止正在运行的会话和关联的启用中任务。会话记录和文件会保留。'), [
-          { text: t('返回'), style: 'cancel' },
-          { text: t('停止并归档'), style: 'destructive', onPress: () => void archiveChat(row, true) },
-        ])
-      } else {
-        setListError(problem(error, '无法归档会话。'))
-      }
-    }
-  }
-
-  const [cursor, setCursor] = useState('')
-  const [listError, setListError] = useState('')
-  const [loadingRows, setLoadingRows] = useState(false)
   const [draft, setDraft] = useState('')
   const [attachments, setAttachments] = useState<LibraryEntry[]>([])
   const [selectedModel, setSelectedModel] = useState<ModelSelection | null>(null)
   const [defaultModel, setDefaultModel] = useState('')
   const [permission, setPermission] = useState<{ id: string; mode: PermissionMode }>()
   const [overlay, show] = useState<Overlay>('')
-  useEffect(() => {
-    if (overlay !== 'chats') return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const unsubscribe = cache.subscribe('@sessions', () => {
-      clearTimeout(timer)
-      timer = setTimeout(() => void refreshChats(), 150)
-    })
-    return () => { unsubscribe(); clearTimeout(timer) }
-  }, [cache, overlay, api])
   const [sending, setSending] = useState(false)
   const [activity, setActivity] = useState<{ id: string; state: CompanionState }>({ id: '', state: 'daydreaming' })
   const reportActivity = useCallback((state: CompanionState) => setActivity(previous => previous.id === id && previous.state === state ? previous : { id, state }), [id])
@@ -114,19 +57,9 @@ export function Chat({ api, cache, id, active, preparation, retryPreparation, re
   const [notice, setNotice] = useState('')
   const [modelRequired, setModelRequired] = useState<'setup' | 'selection'>()
   const [pending, setPending] = useState<{ id: string; session: string; text: string; files: LibraryEntry[] }>()
+  useEffect(() => { setDraft(''); setAttachments([]); setNotice(''); setPending(undefined) }, [id])
   const scopedId = useRef(id)
   scopedId.current = id
-
-  async function refreshChats(next = '') {
-    setLoadingRows(true)
-    setListError('')
-    try {
-      const data = await api.sessions(next)
-      setRows(previous => next ? [...previous, ...data.sessions.filter(item => !previous.some(old => old.sessionId === item.sessionId))] : data.sessions)
-      setCursor(data.nextCursor ?? '')
-    } catch (e) { setListError(problem(e, '无法读取会话。')) }
-    finally { setLoadingRows(false) }
-  }
 
   useEffect(() => {
     if (!active || !id) return
@@ -211,7 +144,7 @@ export function Chat({ api, cache, id, active, preparation, retryPreparation, re
       {!overlay && !!notice && <View style={styles.createError}><Hint error={notice !== '将在下一轮使用此模型。'}>{t(notice)}</Hint>
         {notice.includes('默认模型') && <Button label={t('打开模型设置')} onPress={openModelSettings} />}
       </View>}
-    </View> : <Conversation key={id} api={api} cache={cache} id={id} topInset={headerHeight} lead={preparationNotice} active={active && !overlay} onUnavailable={onUnavailable}
+    </View> : <Conversation onOpenSpace={onOpenSpace} key={id} api={api} cache={cache} id={id} topInset={headerHeight} lead={preparationNotice} active={active && !overlay} onUnavailable={onUnavailable}
       pending={pending?.session === id ? pending : undefined} sending={sending} onActivityChange={reportActivity}
       renderComposer={({ idle, generation, cancel, questionButton, livePermission }) => <View style={styles.composerShell}>
         {questionButton}
@@ -264,7 +197,7 @@ export function Chat({ api, cache, id, active, preparation, retryPreparation, re
       </View>
       <View pointerEvents="box-none" style={[styles.head, { marginTop: inset.top }]}>
         {!!id && <View style={styles.brandPosition} pointerEvents="none"><FloatingLogo active={active} state={id === api.mainSessionId ? activity.id === id ? activity.state : 'daydreaming' : 'original'} /></View>}
-        <IconButton label={t('打开会话列表')} style={styles.headButton} onPress={() => { Keyboard.dismiss(); show('chats'); void refreshChats() }}><ListFilter size={21} color={ink} strokeWidth={1.65} /></IconButton>
+        <View style={{ width: 44, height: 44 }} />
         <View pointerEvents="none" style={{ flex: 1 }} />
         <ChatMenu onFiles={() => show('files')} onPlugins={openPlugins} />
       </View>
@@ -272,33 +205,6 @@ export function Chat({ api, cache, id, active, preparation, retryPreparation, re
     </View>
     {overlay === 'permission' && permission?.id === id && <PermissionSheet mode={permission.mode} close={() => show('')}
       choose={async mode => { const state = await api.selectPermission(id, mode); if (scopedId.current === id) setPermission({ id, mode: state.mode }) }} />}
-    {overlay === 'chats' && <Sheet title={t('会话')} drawer onClose={() => show('')}>{afterClose => <SheetScroll>
-      <Button label={t('新会话')} primary disabled={sending} busy={creating} onPress={createChat}><Plus size={20} color="white" /></Button>
-      {[{ sessionId: api.mainSessionId, title: 'Go Bot', createdAt: '', isMain: true }, ...rows.filter(row => row.sessionId !== api.mainSessionId)].map(row => <View key={row.sessionId} style={[s.row, { borderRadius: 13, backgroundColor: row.sessionId === id ? wash : glass, paddingLeft: 11 }]}>
-        <Pressable accessibilityRole="button" onPress={() => switchChat(row.sessionId)} onLongPress={() => chatActions(row, afterClose)} disabled={sending || creating} style={[s.row, { flex: 1, minHeight: 44 }]}>
-          <MessageCircle size={17} color={accent} /><View style={{ flex: 1, gap: 3 }}>
-            <Text style={s.body} numberOfLines={2}>{row.isMain ? 'Go Bot' : row.title || t('未命名会话')}</Text>
-            {cache.summary(row.sessionId)?.pending && <Text style={[s.caption, { color: warning }]}>{t(cache.summary(row.sessionId)?.pending === 'approval' ? '待审批' : '待回答')}</Text>}
-          </View>
-          {row.isMain && <View accessible accessibilityLabel={t('主会话')} style={{ width: 36, alignItems: 'center', justifyContent: 'center' }}><Pin size={15} color={muted} strokeWidth={1.6} /></View>}
-        </Pressable>
-        {!row.isMain && <IconButton label={t('会话操作')} disabled={sending} onPress={() => chatActions(row, afterClose)}><Ellipsis size={18} color={muted} /></IconButton>}
-      </View>)}
-      {!!cursor && <Button label={t('查看更早的会话')} busy={loadingRows} onPress={() => refreshChats(cursor)} />}
-      {loadingRows && !rows.length && <Hint>{t('正在读取会话…')}</Hint>}
-      {!loadingRows && !rows.length && !listError && <Hint>{t('还没有会话。')}</Hint>}
-      <Hint error>{t(listError)}</Hint>
-      <Hint error={notice !== '将在下一轮使用此模型。'}>{t(notice)}</Hint>
-      {notice.includes('默认模型') && <Button label={t('打开模型设置')} onPress={() => { show(''); openModelSettings() }} />}
-    </SheetScroll>}</Sheet>}
-    {overlay === 'rename' && <Sheet title={t('重命名会话')} beforeDismiss={dismiss => { if (!renameBusy) dismiss() }} onClose={() => {
-      show(''); setRenameRow(undefined); requestAnimationFrame(() => show('chats'))
-    }}>{afterClose => <SheetScroll>
-      <Field label={t('会话标题')} value={renameTitle} onChangeText={setRenameTitle} maxLength={160} autoFocus editable={!renameBusy} returnKeyType="done" onSubmitEditing={() => void saveTitle(() => afterClose(() => {}))} />
-      <Hint error>{t(renameError)}</Hint>
-      <Button primary label={t('保存')} busy={renameBusy} disabled={!renameTitle.trim()} onPress={() => void saveTitle(() => afterClose(() => {}))} />
-      <Button label={t('返回')} disabled={renameBusy} onPress={() => afterClose(() => {})} />
-    </SheetScroll>}</Sheet>}
     {modelRequired && <Sheet title={t(modelRequired === 'selection' ? '选择模型' : '配置模型')} onClose={() => setModelRequired(undefined)}>{afterClose => <SheetScroll>
       <Text style={s.body}>{t(modelRequired === 'selection' ? '当前会话的模型不可用，请重新选择。' : '请先配置模型，再开始聊天。')}</Text>
       <Hint>{t('文字和附件已保留在输入框中。')}</Hint>
@@ -366,9 +272,10 @@ function FloatingLogo({ active, state }: { active: boolean; state: CompanionStat
 }
 
 type Pending = { id: string; session: string; text: string; files: LibraryEntry[] }
-function Conversation({ api, cache, id, pending, active, sending, onUnavailable, onActivityChange, renderComposer, topInset, lead }: {
+function Conversation({ api, cache, id, pending, active, sending, onUnavailable, onActivityChange, renderComposer, topInset, lead, onOpenSpace }: {
   api: Controller; cache: TranscriptCache; id: string; pending?: Pending; active: boolean; sending: boolean
   onUnavailable: (id: string) => void; topInset: number; lead?: React.ReactNode
+  onOpenSpace: (id: string) => void
   onActivityChange: (state: CompanionState) => void
   renderComposer: (controls: { idle: boolean; generation: boolean; cancel: () => void; questionButton?: React.ReactNode; livePermission?: PermissionMode }) => React.ReactNode
 }) {
@@ -413,12 +320,12 @@ function Conversation({ api, cache, id, pending, active, sending, onUnavailable,
     try { await work() } catch (e) { setFailed(problem(e)) }
   }
   function message(item: Message) {
-    return <MessageView api={api} id={id} key={item.id} message={item} generating={generating && item.role === 'assistant' && item.turn === displayTurn} results={state.toolResults} openImage={setPreview} />
+    return <MessageView onOpenSpace={onOpenSpace} api={api} id={id} key={item.id} message={item} generating={generating && item.role === 'assistant' && item.turn === displayTurn} results={state.toolResults} openImage={setPreview} />
   }
 
   return <>
     <VideoViewport active={active}><ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={[styles.thread, { paddingTop: topInset + 12 }]} keyboardShouldPersistTaps="handled"
-      maintainVisibleContentPosition={{ minIndexForVisible: 1 }} scrollEventThrottle={120}
+      maintainVisibleContentPosition={{ minIndexForVisible: 0 }} scrollEventThrottle={120}
       onScroll={({ nativeEvent: { layoutMeasurement, contentOffset, contentSize } }) => {
         notifyVideoViewport()
         following.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 92
@@ -478,7 +385,6 @@ const styles = StyleSheet.create({
   brandStatus: { height: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   workingDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: ink },
   brandName: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: ink, letterSpacing: -.2 },
-  headButton: { backgroundColor: 'rgba(255,255,255,0.7)' },
   thread: { flexGrow: 1, paddingHorizontal: 18, paddingVertical: 15, gap: 20, width: '100%', maxWidth: 760, alignSelf: 'center' },
   welcome: { alignItems: 'center', justifyContent: 'center', flex: 1, minHeight: 160, gap: 9 },
   welcomeTitle: { color: ink, fontSize: 27, fontWeight: '700', letterSpacing: -0.6 },
