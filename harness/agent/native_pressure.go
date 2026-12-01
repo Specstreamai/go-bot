@@ -315,6 +315,9 @@ func (a *NativeLoop) maybeCompactNativePressure(ctx context.Context, turn uint64
 		if err := a.ensureInstructions(ctx); err != nil {
 			return err
 		}
+		if err := a.ensureRuntimeContext(ctx); err != nil {
+			return err
+		}
 		if err := a.session.Flush(ctx); err != nil {
 			return err
 		}

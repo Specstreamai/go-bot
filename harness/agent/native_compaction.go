@@ -173,6 +173,9 @@ func (a *NativeLoop) compactNativeOverflow(ctx context.Context, turn uint64) (bo
 	if err := a.ensureInstructions(ctx); err != nil {
 		return true, err
 	}
+	if err := a.ensureRuntimeContext(ctx); err != nil {
+		return true, err
+	}
 	return true, a.session.Flush(ctx)
 }
 

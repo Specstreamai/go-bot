@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"sync"
 	"time"
@@ -616,11 +617,24 @@ func (f NativeFactory) publish(ctx context.Context, identity NativeRuntimeIdenti
 				return nil, nil
 			}
 		}
-		if f.ContextSource == nil {
-			return nil, nil
+		var rows []agent.RuntimeContextSection
+		if f.ContextSource != nil {
+			extra, err := f.ContextSource(agentpreset.WithBinding(ctx, f.Preset), id)
+			if err != nil {
+				return nil, err
+			}
+			rows = append(rows, extra...)
 		}
-		rows, e := f.ContextSource(agentpreset.WithBinding(ctx, f.Preset), id)
-		return filterPresetContexts(f.Preset, rows, true), e
+		if f.Memory != nil && (presetSectionAllowed(f.Preset, "memory:user", "builtin:memory", true) || presetSectionAllowed(f.Preset, "memory:notes", "builtin:memory", true)) {
+			sections, err := f.Memory.PromptSections()
+			if err != nil {
+				slog.Warn("read account memory", "error", err)
+			}
+			for _, section := range sections {
+				rows = append(rows, agent.RuntimeContextSection{Name: section.Name, Text: section.Text, Source: "builtin:memory"})
+			}
+		}
+		return filterPresetContexts(f.Preset, rows, true), nil
 	})
 	loop.SetPromptAssembler(func(ctx context.Context, input agent.PromptAssemblyInput) (agent.PromptAssembly, error) {
 		out := agent.PromptAssembly{SystemPrompt: input.SystemPrompt, Tools: input.Tools}

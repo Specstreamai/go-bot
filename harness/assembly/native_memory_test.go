@@ -2,6 +2,7 @@ package assembly
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -31,6 +32,26 @@ func (m *memoryTurnModel) Summarize(context.Context, []agent.Message, []agent.To
 	return agent.SummaryResult{Text: "Previous work was discussed."}, nil
 }
 
+// Model adapters intentionally do not preserve internal Source metadata; the
+// runtime-context preamble identifies the actual user-role snapshot on the wire.
+func memoryRuntimeText(messages []agent.Message) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := messages[i]
+		if m.Role == "user" && strings.HasPrefix(m.Content, "Current runtime context.") {
+			return m.Content
+		}
+	}
+	return ""
+}
+func memorySystemContains(messages []agent.Message, text string) bool {
+	for _, m := range messages {
+		if m.Role == "system" && strings.Contains(m.Content, text) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestNativeMemoryUpdatesWithinTurnAndSurvivesCompaction(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -51,22 +72,39 @@ func TestNativeMemoryUpdatesWithinTurnAndSurvivesCompaction(t *testing.T) {
 	if _, err := live.Agent.RunTextTurn(ctx, "Remember my report preference. "+strings.Repeat("Report context to compact. ", 100)); err != nil {
 		t.Fatal(err)
 	}
-	hasSystemText := func(request int, text string) bool {
-		for _, message := range model.requests[request] {
-			if message.Role == "system" && strings.Contains(message.Content, text) {
-				return true
-			}
-		}
-		return false
-	}
-	if len(model.requests) != 2 || hasSystemText(0, rememberedPreference) || !hasSystemText(1, rememberedPreference) {
+	if len(model.requests) != 2 || strings.Contains(memoryRuntimeText(model.requests[0]), rememberedPreference) || !strings.Contains(memoryRuntimeText(model.requests[1]), rememberedPreference) {
 		t.Fatalf("preference did not appear in the second model step: %+v", model.requests)
 	}
-	if !hasSystemText(0, "You have persistent memory across sessions") || !hasSystemText(0, "The memory tool schema defines") {
+	if !memorySystemContains(model.requests[0], "You have persistent memory across sessions") || !memorySystemContains(model.requests[0], "The memory tool schema defines") {
 		t.Fatal("initial model request did not include the persistent memory guidance")
 	}
+	snapshots := func() int {
+		count := 0
+		for _, e := range live.Session.DurableEvents() {
+			var m struct{ Source struct{ Kind string } }
+			if e.Type == "user/message" && json.Unmarshal(e.Data, &m) == nil && m.Source.Kind == "runtime-context" {
+				count++
+			}
+		}
+		return count
+	}
+	before := snapshots()
 	if _, err := live.Agent.RunTextTurn(ctx, "Discuss next week's work."); err != nil {
 		t.Fatal(err)
+	}
+	if snapshots() != before {
+		t.Fatal("unchanged memory appended a duplicate runtime snapshot")
+	}
+	const updatedPreference = "日报使用中文并附摘要"
+	if _, err := store.Apply("user", []memory.Operation{{Action: "patch", OldText: rememberedPreference, Content: updatedPreference}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.Agent.RunTextTurn(ctx, "Use the changed saved preference."); err != nil {
+		t.Fatal(err)
+	}
+	current := memoryRuntimeText(model.requests[len(model.requests)-1])
+	if !strings.Contains(current, updatedPreference) || strings.Contains(current, rememberedPreference) {
+		t.Fatal("replacement did not supersede the current memory snapshot")
 	}
 	if compacted, err := live.Agent.CompactNow(ctx); err != nil || !compacted {
 		t.Fatalf("compact = %t, %v", compacted, err)
@@ -75,7 +113,7 @@ func TestNativeMemoryUpdatesWithinTurnAndSurvivesCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := len(model.requests) - 1
-	if !hasSystemText(last, rememberedPreference) {
+	if !strings.Contains(memoryRuntimeText(model.requests[last]), updatedPreference) {
 		t.Fatal("compaction lost current memory")
 	}
 	for _, message := range model.requests[last] {
@@ -87,7 +125,7 @@ func TestNativeMemoryUpdatesWithinTurnAndSurvivesCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	factory.Memory = memory.NewStore(dir)
-	if _, err := factory.Memory.Apply("user", []memory.Operation{{Action: "remove", OldText: rememberedPreference}}); err != nil {
+	if _, err := factory.Memory.Apply("user", []memory.Operation{{Action: "remove", OldText: updatedPreference}}); err != nil {
 		t.Fatal(err)
 	}
 	resumed, err := factory.Resume(ctx, identity)
@@ -98,7 +136,7 @@ func TestNativeMemoryUpdatesWithinTurnAndSurvivesCompaction(t *testing.T) {
 	if _, err := resumed.Agent.RunTextTurn(ctx, "Check my preferences."); err != nil {
 		t.Fatal(err)
 	}
-	if hasSystemText(len(model.requests)-1, rememberedPreference) {
+	if strings.Contains(memoryRuntimeText(model.requests[len(model.requests)-1]), updatedPreference) {
 		t.Fatal("resumed session retained the deleted memory")
 	}
 	var systemEvents int
@@ -107,8 +145,8 @@ func TestNativeMemoryUpdatesWithinTurnAndSurvivesCompaction(t *testing.T) {
 			systemEvents++
 		}
 	}
-	if systemEvents != 3 {
-		t.Fatalf("system events = %d, want initial, write and removal", systemEvents)
+	if systemEvents != 1 {
+		t.Fatalf("memory updates rewrote system: events=%d, want only the initial system", systemEvents)
 	}
 	if _, err := factory.Memory.Apply("memory", []memory.Operation{{Action: "add", Content: "Use the new archive directory."}}); err != nil {
 		t.Fatal(err)
@@ -121,7 +159,14 @@ func TestNativeMemoryUpdatesWithinTurnAndSurvivesCompaction(t *testing.T) {
 	if _, err := fork.Agent.RunTextTurn(ctx, "Use the saved archive location."); err != nil {
 		t.Fatal(err)
 	}
-	if !hasSystemText(len(model.requests)-1, "Use the new archive directory.") {
+	if !strings.Contains(memoryRuntimeText(model.requests[len(model.requests)-1]), "Use the new archive directory.") {
 		t.Fatal("fork did not read the current memory after inheriting the parent's history")
+	}
+	for _, request := range model.requests {
+		for _, fact := range []string{rememberedPreference, updatedPreference, "Use the new archive directory."} {
+			if memorySystemContains(request, fact) {
+				t.Fatal("memory content was elevated to system", fact)
+			}
+		}
 	}
 }

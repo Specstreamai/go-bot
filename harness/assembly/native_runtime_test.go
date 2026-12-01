@@ -112,10 +112,11 @@ func (b nativeTestBuilder) BuildNative(ctx context.Context, identity NativeRunti
 }
 
 type observingModel struct {
-	mu      sync.Mutex
-	prompts []string
-	specs   [][]agent.ToolSpec
-	routes  []agent.ModelRoute
+	mu       sync.Mutex
+	prompts  []string
+	messages [][]agent.Message
+	specs    [][]agent.ToolSpec
+	routes   []agent.ModelRoute
 }
 
 func (m *observingModel) Complete(ctx context.Context, messages []agent.Message, specs []agent.ToolSpec) (session.AssistantMessage, error) {
@@ -130,6 +131,7 @@ func (m *observingModel) Complete(ctx context.Context, messages []agent.Message,
 		}
 	}
 	m.prompts = append(m.prompts, prompt)
+	m.messages = append(m.messages, append([]agent.Message(nil), messages...))
 	m.specs = append(m.specs, append([]agent.ToolSpec(nil), specs...))
 	return session.AssistantMessage{Content: "done"}, nil
 }

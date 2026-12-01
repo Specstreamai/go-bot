@@ -111,6 +111,9 @@ func TestNativeLoopPressureRetainsCurrentInstructionsForSameStepRequest(t *testi
 		Content: map[string]string{".\x00AGENTS.md": "pressure guidance"},
 	}
 	loop.SetInstructionProvider(func(context.Context, []string) (NativeInstructionSnapshot, error) { return guidance, nil })
+	loop.SetRuntimeContextSource(func(context.Context, string) ([]RuntimeContextSection, error) {
+		return []RuntimeContextSection{{Name: "memory:user", Source: "builtin:memory", Text: "CURRENT_PRESSURE_MEMORY"}}, nil
+	})
 	if err := loop.SetContextPressure(700, 32, 64); err != nil {
 		t.Fatal(err)
 	}
@@ -123,12 +126,13 @@ func TestNativeLoopPressureRetainsCurrentInstructionsForSameStepRequest(t *testi
 		t.Fatal("test did not exercise pre-request compaction")
 	}
 	for index, request := range model.normalRequests {
-		seen := false
+		seen, memorySeen := false, false
 		for _, message := range request {
 			seen = seen || strings.Contains(message.Content, "pressure guidance")
+			memorySeen = memorySeen || (message.Role == "user" && strings.HasPrefix(message.Content, "Current runtime context.") && strings.Contains(message.Content, "CURRENT_PRESSURE_MEMORY"))
 		}
-		if !seen {
-			t.Fatalf("normal request %d lost current instructions", index)
+		if !seen || !memorySeen {
+			t.Fatalf("normal request %d lost current instructions or memory context", index)
 		}
 	}
 }
