@@ -15,9 +15,6 @@ go-bot 是用 Go 实现的 Harness 系统，也是一款可自托管的 Personal
 
 Go Bot 会记住与你交流的背景，持续关注你关心的事，并主动带来值得了解的新发现和想法。
 
-企业团队可以用阿里云弹性容器实例（ECI）为每个账号按需启动独立 Host，按需持久化数据，
-并接入自己的前端和业务服务，构建自己的 Personal Agent 产品。
-
 - **定制专属空间。** 用自然语言描述需要的看板、计划或小工具，Go Bot 会为你制作可交互的空间，并通过后续对话持续调整。
 - **网络搜索和浏览器操作。** 配置搜索供应商后即可检索网页。Agent 能操作 Chromium，打开页面、填写表单和截图。
 - **生成和编辑图片。** 可以用文字生图，也可以上传多张参考图，生成结果会直接显示在会话中。
@@ -28,8 +25,6 @@ Go Bot 会记住与你交流的背景，持续关注你关心的事，并主动�
 可以使用网页端、桌面端或移动端聊天、浏览文件和下载交付物，也可以通过 Controller 的 HTTP 和 SSE 接口接入自己的前端或消息渠道。 [HTTP API](docs/api.md) · [最小前端示例](examples/frontend-minimal/index.html)
 
 [配置](docs/configuration.md) · [部署](docs/deployment.md) · [HTTP API](docs/api.md) · [架构](docs/architecture.md) · [插件仓库](https://github.com/xyc999-ai/go-bot-plugins)
-
-## 客户端与下载
 
 <p align="center">
   <a href="https://github.com/xyc999-ai/go-bot/releases/latest"><img src="assets/downloads/macos-arm64.svg" alt="下载 macOS Apple Silicon（ARM64）版 Go Bot"></a>
@@ -381,7 +376,8 @@ Compose 负责启动 Redis 和内嵌前端的已发布 Controller。Agent 使用
 - 微信：`Xyc--999`
 - X：[@xyc_999](https://x.com/xyc_999)
 
-欢迎有意将该项目商业化的团队或个人联系交流。
+如果你或你的团队希望将这个项目商业化，欢迎通过以上方式联系我。我愿意加入，一起把它打磨成好的产品。
+项目也需要良好的生态支持，才能持续成长为帮助大家解决实际问题、提高生活效率的产品。
 
 ### QQ 交流群
 
