@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"go-bot/extensions/catalog"
 	"go-bot/internal/config"
 	proactive "go-bot/internal/proactivesettings"
 	"go-bot/runtime"
@@ -126,7 +127,13 @@ func newTestManager(t *testing.T, provider string, driver *fakeDriver, handler h
 	t.Helper()
 	driver.provider = provider
 	driver.instances = make(map[string]runtime.Instance)
-	backend := httptest.NewServer(handler)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == catalog.HostPath {
+			controlReply(w, r)
+			return
+		}
+		handler(w, r)
+	}))
 	t.Cleanup(backend.Close)
 	driver.endpoint = backend.URL
 	cfg := config.Default()
@@ -140,6 +147,8 @@ func newTestManager(t *testing.T, provider string, driver *fakeDriver, handler h
 
 func controlReply(w http.ResponseWriter, r *http.Request) bool {
 	switch r.URL.Path {
+	case catalog.HostPath:
+		w.WriteHeader(http.StatusNoContent)
 	case proactive.InternalPath:
 		if r.Method == http.MethodGet {
 			_, _ = w.Write([]byte(`{"enabled":true,"phase":"waiting"}`))

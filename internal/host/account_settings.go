@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"go-bot/extensions/catalog"
 	"go-bot/internal/accountsettings"
 	"go-bot/internal/authorization"
 	"go-bot/internal/credentials"
@@ -22,7 +21,7 @@ import (
 	"go-bot/plugin"
 )
 
-func openAccountSettings(ctx context.Context, home, userID string, secrets *credentials.Store, market *catalog.Remote) (*accountsettings.Store, bool, error) {
+func openAccountSettings(ctx context.Context, home, userID string, secrets *credentials.Store) (*accountsettings.Store, bool, error) {
 	path := filepath.Join(home, "storages", accountsettings.Filename)
 	store, err := accountsettings.Open(path, userID, secrets)
 	if !errors.Is(err, os.ErrNotExist) {

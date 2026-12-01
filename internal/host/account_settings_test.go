@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"go-bot/extensions/catalog"
 	sessionformat "go-bot/harness/session"
 	"go-bot/internal/accountsettings"
 	"go-bot/internal/credentials"
@@ -84,15 +82,13 @@ func TestMainSessionModelChecksBelongToHost(t *testing.T) {
 }
 
 func TestNewAccountInitializationAndExistingVolumeGuard(t *testing.T) {
-	market := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode(testPluginCatalog()) }))
-	defer market.Close()
 	home := filepath.Join(t.TempDir(), ".dsh")
 	secrets, err := credentials.Open(filepath.Join(home, credentials.Filename), credentials.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer secrets.Close()
-	s, created, err := openAccountSettings(t.Context(), home, "alice", secrets, catalog.NewRemote(market.URL))
+	s, created, err := openAccountSettings(t.Context(), home, "alice", secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +99,7 @@ func TestNewAccountInitializationAndExistingVolumeGuard(t *testing.T) {
 	if err := s.Update(t.Context(), func(d *accountsettings.Data) error { d.Plugins = plugin.Settings{}.Clone(); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	reopened, created, err := openAccountSettings(t.Context(), home, "alice", secrets, catalog.NewRemote(market.URL))
+	reopened, created, err := openAccountSettings(t.Context(), home, "alice", secrets)
 	if err != nil || created || reopened.Snapshot().MainSessionID != main || len(reopened.Snapshot().Plugins.Packages) != 0 {
 		t.Fatal("restart replaced main identity or restored removed defaults")
 	}
@@ -116,7 +112,7 @@ func TestNewAccountInitializationAndExistingVolumeGuard(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "sessions", "existing.jsonl"), []byte("existing history"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := openAccountSettings(t.Context(), home, "alice", secrets, catalog.NewRemote(market.URL)); err == nil {
+	if _, _, err := openAccountSettings(t.Context(), home, "alice", secrets); err == nil {
 		t.Fatal("existing volume was silently reinitialized")
 	}
 }

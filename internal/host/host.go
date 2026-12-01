@@ -89,12 +89,8 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 		return err
 	}
 	defer credentialStore.Close()
-	marketURL := os.Getenv("GO_BOT_PLUGIN_CATALOG_URL")
-	if marketURL == "" {
-		marketURL = catalog.DefaultURL
-	}
-	market := catalog.NewRemote(marketURL)
-	account, newAccount, err := openAccountSettings(ctx, dshHome, c.Host.AccountID, credentialStore, market)
+	market := catalog.NewSnapshot()
+	account, newAccount, err := openAccountSettings(ctx, dshHome, c.Host.AccountID, credentialStore)
 	if err != nil {
 		return fmt.Errorf("open account settings: %w", err)
 	}
@@ -502,6 +498,9 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	}
 	accountPlugins := &hostPluginSettings{store: account, runtime: extensions, market: market}
 	go func() {
+		if err := market.Wait(runCtx); err != nil {
+			return
+		}
 		if err := accountPlugins.restore(runCtx, newAccount); err != nil {
 			slog.Warn("restore saved plugins", "error", err)
 		}
@@ -511,7 +510,8 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	mcpHTTP := mcpManager.Handler()
 	mux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-
+		case catalog.HostPath:
+			servePluginCatalog(w, r, market)
 		case "/v1/host/plugins/prepare":
 			if r.Method != http.MethodPost {
 				w.WriteHeader(405)

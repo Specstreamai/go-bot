@@ -158,6 +158,10 @@ def main():
                 initial = account_settings(account)
                 assert initial["profile"] == {"userId": account}
                 assert initial["mainSessionId"] == main_sessions[account]
+                # A new Host receives its catalog through Controller, including
+                # explicit market refreshes; it has no upstream index URL.
+                market_view = call("GET", "/v1/settings/plugins?refresh=true", account)
+                assert market_view["catalog"] == []
                 port = run("docker", "port", names[account], "8080/tcp").rsplit(":", 1)[-1]
                 saved = record(account)
                 assert saved["hostEndpoint"] == f"http://host.docker.internal:{port}"

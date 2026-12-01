@@ -7,8 +7,8 @@ import { ApiError, type Controller } from '../api'
 import { useLocale } from '../locale'
 import { accent, Button, danger, edge, Field, glass, Hint, IconButton, ink, muted, Panel, s, success } from '../ui'
 
-export type ScreenProps = { api: Controller; cache: TranscriptCache; onDirtyChange: (value: boolean) => void; onBusyChange: (value: boolean) => void }
-export function useManagement<T>({ api, cache }: ScreenProps, load: (api: Controller, signal?: AbortSignal, refresh?: boolean) => Promise<T>) {
+export type ScreenProps = { api: Controller; cache: TranscriptCache; active?: boolean; onDirtyChange: (value: boolean) => void; onBusyChange: (value: boolean) => void }
+export function useManagement<T>({ api, cache, active = true }: ScreenProps, load: (api: Controller, signal?: AbortSignal, refresh?: boolean) => Promise<T>) {
   const [view, setView] = useState<T>(), [loading, setLoading] = useState(true), [version, setVersion] = useState(0)
   const operations = extensionOperations(cache)
   const { busy, error, notice, revision } = useSyncExternalStore(operations.subscribe, operations.snapshot)
@@ -16,14 +16,15 @@ export function useManagement<T>({ api, cache }: ScreenProps, load: (api: Contro
   const reload = useCallback(() => setVersion(value => value + 1), [])
   const refresh = useCallback(() => { force.current = true; reload() }, [reload])
   useEffect(() => cache.subscribe('@extensions', reload), [cache, reload])
-  useEffect(() => { const listener = AppState.addEventListener('change', state => { if (state === 'active') reload() }); return () => listener.remove() }, [reload])
+  useEffect(() => { const listener = AppState.addEventListener('change', state => { if (active && state === 'active') reload() }); return () => listener.remove() }, [active, reload])
   useEffect(() => {
+    if (!active) return
     const request = new AbortController()
     setLoading(true)
-    const requestedRefresh = force.current; force.current = false
-    void load(api, request.signal, requestedRefresh).then(next => { if (!request.signal.aborted) { setView(next); if (operations.snapshot().error === 'Could not load extensions. Try again.') operations.setError('') } }, () => { if (!request.signal.aborted) operations.setError('Could not load extensions. Try again.') }).finally(() => { if (!request.signal.aborted) setLoading(false) })
+    const requestedRefresh = force.current
+    void load(api, request.signal, requestedRefresh).then(next => { if (!request.signal.aborted) { if (requestedRefresh) force.current = false; setView(next); if (operations.snapshot().error === 'Could not load extensions. Try again.') operations.setError('') } }, () => { if (!request.signal.aborted) operations.setError('Could not load extensions. Try again.') }).finally(() => { if (!request.signal.aborted) setLoading(false) })
     return () => request.abort()
-  }, [api, load, version, revision, operations])
+  }, [api, load, version, revision, operations, active])
   const run = (label: string, work: () => Promise<unknown>, success = 'Configuration saved. Review the runtime state below.') =>
     operations.run(label, work, error => error instanceof ApiError && error.code === 'settings_saved_host_apply_failed' ? 'Settings were saved, but the Host could not apply them. Refresh to check the actual state.'
       : error instanceof ApiError && error.code === 'host_not_running' ? 'Start your Host before managing extensions.'
