@@ -428,7 +428,8 @@ or contact the project author directly:
 - WeChat: `Xyc--999`
 - X: [@xyc_999](https://x.com/xyc_999)
 
-Teams and individuals interested in commercializing the project are also welcome to get in touch.
+If you or your team are interested in commercializing this project, please get in touch using the contact details above. I'd be happy to join you and build a great product together.
+The project also needs a strong ecosystem to grow into a product that helps people solve everyday problems and make daily life more efficient.
 
 ### QQ community
 
