@@ -218,10 +218,17 @@ printf "fresh browser session"
 
 	const imageSettings = "/v1/settings/image-generation"
 	request("PUT", imageSettings, `{"provider":"seedream","model":"ep-browser-fixture","apiKey":"fixture-image-key"}`, 200).Body.Close()
-	saved, err := manager.Store.Get(ctx, manager.account)
-	if err != nil || saved.ImageGeneration == nil || saved.ImageGeneration.Entries["seedream"].Model != "ep-browser-fixture" {
-		t.Fatalf("image settings were not saved in Redis: %v", err)
+	var saved struct {
+		ImageGeneration struct {
+			Entries map[string]struct {
+				Model string `json:"model"`
+			} `json:"entries"`
+		} `json:"imageGeneration"`
 	}
+	if err := json.Unmarshal(manager.Exec(t, ctx, "cat", "/root/harness/.dsh/storages/account.json"), &saved); err != nil || saved.ImageGeneration.Entries["seedream"].Model != "ep-browser-fixture" {
+		t.Fatal("image settings not saved on Host", err)
+	}
+
 	request("DELETE", imageSettings+"?provider=seedream", "", 200).Body.Close()
 
 	first, second := newSession(), newSession()

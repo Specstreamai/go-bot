@@ -305,13 +305,13 @@ func TestDockerRestoresScheduleAndHostAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertSelection("fixture-alternate")
-	state, err := manager.Store.LoadModels(ctx, manager.account)
-	if err != nil {
-		t.Fatal(err)
+	var saved struct {
+		SessionModels map[string]modelsettings.Selection `json:"sessionModels"`
 	}
-	if _, exists := state.Sessions[reserved]; exists {
-		t.Fatal("the scheduled chat model was copied to Redis")
+	if err := json.Unmarshal(manager.Exec(t, ctx, "cat", "/root/harness/.dsh/storages/account.json"), &saved); err != nil || saved.SessionModels[reserved].ModelID != "fixture-alternate" {
+		t.Fatal("scheduled selection not retained in Host settings", err)
 	}
+
 	call(http.MethodPost, "/v1/sessions/"+reserved+"/messages", "application/json",
 		strings.NewReader(`{"content":"Continue in the scheduled chat."}`), http.StatusAccepted).Body.Close()
 	for ctx.Err() == nil && !usedScheduledModel.Load() {

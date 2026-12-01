@@ -32,6 +32,8 @@ commands, use the guides above.
 | [Companion avatars](companion-avatars-plan.zh-CN.md) | Eight local character choices, four poses and mobile main-chat activity |
 | [Main chat and first run](main-chat-and-first-run-plan.zh-CN.md) | Main Session, greeting, model checks and default plugins |
 | [Agent Presets](agent-preset-go-plan.zh-CN.md) | Implemented Go registry, immutable bindings and per-Agent capability composition |
+| [Host-owned user settings](host-account-settings-plan.zh-CN.md) | Host JSON settings, credentials and offline migration |
+| [Model OAuth](model-oauth-plan.zh-CN.md) | Implemented ChatGPT plan access and multi-client authorization |
 | [Models and sessions](model-settings-and-session-routing-plan.zh-CN.md) | Endpoint settings and per-session model selection |
 | [Session projections](session-projection-parity-plan.zh-CN.md) | Upstream projection design, full-history scan audit and staged restoration plan |
 | [Model protocols](anthropic-model-protocol-plan.zh-CN.md) | OpenAI/Anthropic adapters and protocol selection |

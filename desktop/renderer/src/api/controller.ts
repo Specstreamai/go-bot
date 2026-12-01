@@ -68,7 +68,7 @@ export async function request<T>(path: string, options?: RequestInit, userId?: s
 }
 
 export type ModelSelection = { endpointId: string; modelId: string }
-export type ModelEndpoint = { protocol?: ModelProtocol; name: string; baseUrl: string; hasApiKey: boolean; models: string[] }
+export type ModelEndpoint = { authType?: 'api-key' | 'oauth'; provider?: string; connectionStatus?: 'not_connected' | 'connected' | 'permission_required' | 'reauthorization_required'; accountLabel?: string; planUsageNoticeAcknowledged?: boolean; protocol?: ModelProtocol; name: string; baseUrl: string; hasApiKey: boolean; models: string[] }
 export type ModelSettings = { defaultEndpointId: string; endpoints: Record<string, ModelEndpoint> }
 export type SessionModel = { selection: ModelSelection | null; status: 'ready' | 'unconfigured' | 'unavailable' }
 

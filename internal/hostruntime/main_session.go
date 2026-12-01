@@ -14,7 +14,7 @@ func (h *NativeHost) IsMainSession(id string) bool {
 }
 
 // EnsureMainSession prepares durable history without activating an Agent or
-// resolving an LLM. The account's stable identity is provided by Controller.
+// resolving an LLM. The stable identity comes from the Host account settings.
 func (h *NativeHost) EnsureMainSession(ctx context.Context, id, locale string) error {
 	h.operationMu.Lock()
 	defer h.operationMu.Unlock()

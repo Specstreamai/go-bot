@@ -101,10 +101,8 @@ func newBackgroundFixture(t *testing.T, root, main, endpoint string, prepareMain
 	if err := native.Schedule.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	models := &hostModels{base: mainmodel.Model{Transport: http.DefaultTransport}, snapshot: modelsettings.Snapshot{Revision: 1, Catalog: modelsettings.Catalog{DefaultEndpointID: "test", Endpoints: map[string]modelsettings.Endpoint{"test": {Name: "Test", APIKey: "local-test-key", BaseURL: endpoint, Protocol: modelsettings.Responses, Models: []string{"test-model"}}}}}}
-	if err := models.loadReservations(filepath.Join(root, ".dsh", "storages", "scheduled-models")); err != nil {
-		t.Fatal(err)
-	}
+	models := &hostModels{base: mainmodel.Model{Transport: http.DefaultTransport}, snapshot: modelsettings.Snapshot{Catalog: modelsettings.Catalog{DefaultEndpointID: "test", Endpoints: map[string]modelsettings.Endpoint{"test": {Name: "Test", APIKey: "local-test-key", BaseURL: endpoint, Protocol: modelsettings.Responses, Models: []string{"test-model"}}}}}}
+
 	history, err := sessionsearch.Open(ctx, filepath.Join(root, "index.sqlite"), "test", sessionsearch.Source{List: native.List, Snapshot: historySnapshot(native), Title: native.ReadTitle})
 	if err != nil {
 		t.Fatal(err)

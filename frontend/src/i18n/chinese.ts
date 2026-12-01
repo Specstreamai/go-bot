@@ -1,4 +1,5 @@
 import { companionChinese } from '../companions/messages.ts'
+import { modelOAuthChinese } from '../settings/modelOAuthMessages.ts'
 import { videoChinese } from '../chat/video.ts'
 import { extensionChinese } from '../extensions/messages.ts'
 import { proactiveChinese } from '../settings/proactiveState.ts'
@@ -10,6 +11,7 @@ export const chinese: Readonly<Record<string, string>> = {
   'Copy table': '复制表格', 'Copy code': '复制代码', 'Copied': '已复制', 'Copy failed. Try again.': '复制失败，重试', 'Code': '代码',
   'Table — scroll horizontally': '表格，可左右滚动', 'Code — scroll horizontally': '代码，可左右滚动',
   ...extensionChinese,
+  ...modelOAuthChinese,
   ...videoChinese,
   ...proactiveChinese,
   'Switch to dark theme': '切换为深色主题',
@@ -251,6 +253,7 @@ export const chinese: Readonly<Record<string, string>> = {
   "Background task": "后台任务",
   "The reply was interrupted.": "回复已中断。",
   "The agent could not finish its reply.": "助手未能完成回复。",
+  "Insufficient model service balance.": "模型余额不足。",
   "Table": "表格",
   "Read file": "读取文件",
   "Write file": "写入文件",

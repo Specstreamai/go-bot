@@ -1,80 +1,22 @@
-package controller
+package host
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"net/http"
+	"go-bot/extensions/catalog"
+	"go-bot/harness/agent"
+	"go-bot/internal/modeldata"
+	"go-bot/internal/plugins"
+	"go-bot/plugin"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"go-bot/extensions/catalog"
-
-	"go-bot/harness/agent"
-	"go-bot/internal/config"
-	"go-bot/internal/httpapi"
-	"go-bot/internal/modeldata"
-	"go-bot/internal/plugins"
-	"go-bot/plugin"
 )
 
-type pluginFailureStore struct {
-	*memoryStore
-	fail bool
-}
-
-func TestPluginRestartDoesNotRequireFailedApplyToSucceed(t *testing.T) {
-	settings := plugin.Settings{Packages: map[string]plugin.PackageSelection{"fixture": {CatalogID: "fixture", Version: "1.0.0", Enabled: true}}}
-
-	restarts := 0
-	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPut:
-			t.Error("recovery tried to apply failed instances before restarting")
-			http.Error(w, "previous load failed", http.StatusUnprocessableEntity)
-		case r.Method == http.MethodPost && r.URL.Path == plugin.InternalPath+"/runtime/restart":
-			var input struct{ Settings *plugin.RuntimeSettings }
-			if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Settings == nil ||
-				len(input.Settings.Instances) != 1 || input.Settings.Instances[0].ID != "fixture" || !input.Settings.Instances[0].Enabled {
-				t.Errorf("restart did not carry saved settings: %v", err)
-				http.Error(w, "missing settings", http.StatusBadRequest)
-				return
-			}
-			restarts++
-			writeJSON(w, 200, plugin.Status{Runtime: "running"})
-		case r.Method == http.MethodGet:
-			writeJSON(w, 200, plugin.Status{Runtime: "running"})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer host.Close()
-	store := &memoryStore{records: map[string]Account{"alice": {
-		DesiredState: running, HostEndpoint: host.URL, HostToken: "fixture", Plugins: &settings,
-	}}}
-	manager := New(config.Default(), nil, store)
-	manager.pluginCatalog = []catalog.Entry{{CatalogEntry: plugin.CatalogEntry{ID: "fixture", Package: "fixture", Version: "1.0.0"}, Source: plugin.Source{Type: "registry", Spec: "fixture@1.0.0"}}}
-
-	req := httptest.NewRequest(http.MethodPost, "/v1/host/plugins/runtime/restart", nil)
-	req.Header.Set(UserHeader, "alice")
-	out := httptest.NewRecorder()
-	manager.Handler().ServeHTTP(out, req)
-	if out.Code != http.StatusOK || restarts != 1 {
-		t.Fatalf("restart failed: %d %s, calls=%d", out.Code, out.Body, restarts)
-	}
-}
-
-func (s *pluginFailureStore) SavePluginSettings(ctx context.Context, id string, value plugin.Settings) error {
-	if s.fail {
-		return errors.New("Redis write failed")
-	}
-	return s.memoryStore.SavePluginSettings(ctx, id, value)
-}
-func TestPluginHTTPPersistsPackageSelectionBeforeNativeCordisApply(t *testing.T) {
+func TestHostPluginHTTPPersistsPackageSelectionBeforeNativeCordisApply(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("Node is required")
@@ -89,30 +31,16 @@ func TestPluginHTTPPersistsPackageSelectionBeforeNativeCordisApply(t *testing.T)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = extensions.Close() })
-	memory := &memoryStore{records: map[string]Account{"alice": {DesiredState: running, HostToken: "private-host-token"}}}
-	store := &pluginFailureStore{memoryStore: memory}
-	applied := 0
-	private := extensions.Handler()
-	host := httptest.NewServer(httpapi.Authenticate("private-host-token", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut && r.URL.Path == plugin.InternalPath+"/settings" {
-			record, _ := store.Get(r.Context(), "alice")
-			if record.Plugins == nil {
-				t.Error("Host apply preceded Redis save")
-			}
-			applied++
-		}
-		private.ServeHTTP(w, r)
-	})))
-	defer host.Close()
-	memory.records["alice"] = Account{DesiredState: running, HostToken: "private-host-token", HostEndpoint: host.URL}
-	manager := New(config.Default(), nil, store)
+	account, secrets := hostTestAccount(t)
+	_ = secrets
+	manager := &hostPluginSettings{store: account, runtime: extensions}
 	request := func(method, path string, input any, want int) []byte {
 		t.Helper()
 		data, _ := json.Marshal(input)
 		r := httptest.NewRequest(method, path, strings.NewReader(string(data)))
-		r.Header.Set(UserHeader, "alice")
+
 		out := httptest.NewRecorder()
-		manager.Handler().ServeHTTP(out, r)
+		manager.pluginsHTTP(out, r)
 		if out.Code != want {
 			t.Fatalf("%s %s: %d %s", method, path, out.Code, out.Body.String())
 		}
@@ -129,7 +57,7 @@ func TestPluginHTTPPersistsPackageSelectionBeforeNativeCordisApply(t *testing.T)
 	}
 	// Only trusted test setup can inject a directory release. The public API
 	// cannot accept this source, even when it points to a valid package.
-	manager.pluginCatalog = []catalog.Entry{{CatalogEntry: plugin.CatalogEntry{ID: "mail", Package: "@fixture/mail", Version: "1.0.0"}, Source: plugin.Source{Type: "directory", Spec: directory}}}
+	manager.entries = []catalog.Entry{{CatalogEntry: plugin.CatalogEntry{ID: "mail", Package: "@fixture/mail", Version: "1.0.0"}, Source: plugin.Source{Type: "directory", Spec: directory}}}
 	request("POST", plugin.SettingsPath+"/packages", map[string]any{"name": "@fixture/mail", "source": plugin.Source{Type: "directory", Spec: directory}}, 400)
 	request("PUT", plugin.SettingsPath, plugin.Settings{}, 404)
 	request("POST", plugin.SettingsPath+"/packages", map[string]string{"pluginId": "unknown"}, 404)
@@ -164,9 +92,9 @@ func TestPluginHTTPPersistsPackageSelectionBeforeNativeCordisApply(t *testing.T)
 	if err = os.WriteFile(filepath.Join(nextDirectory, "index.mjs"), []byte(`export const inject=['host'];export async function apply(ctx){await ctx.host.tools.register({name:'echo',description:'Echo',inputSchema:{type:'object'},async execute(){return{content:[{type:'text',text:'Updated'}]}}})}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	manager.pluginCatalog = append(manager.pluginCatalog, manager.pluginCatalog[0])
-	manager.pluginCatalog[0].Version = "2.0.0"
-	manager.pluginCatalog[0].Source.Spec = nextDirectory
+	manager.entries = append(manager.entries, manager.entries[0])
+	manager.entries[0].Version = "2.0.0"
+	manager.entries[0].Source.Spec = nextDirectory
 	// A market refresh does not force an upgrade when the user only toggles
 	// the installed release. This also exercises restore against a newer catalog.
 	request("PUT", packagePath, map[string]bool{"enabled": false}, 200)
@@ -191,17 +119,11 @@ func TestPluginHTTPPersistsPackageSelectionBeforeNativeCordisApply(t *testing.T)
 	if _, err = prior.Execute(t.Context(), json.RawMessage(`{}`)); err == nil {
 		t.Error("update retained the old callback")
 	}
-	store.fail = true
-	before := applied
-	request("PUT", packagePath, map[string]bool{"enabled": false}, 503)
-	if applied != before {
-		t.Fatal("failed Redis save still applied to Host")
-	}
-	store.fail = false
-	saved, _ := store.Get(t.Context(), "alice")
+
+	saved := account.Snapshot()
 	data, _ := json.Marshal(saved.Plugins)
 	if strings.Contains(string(data), "source") || strings.Contains(string(data), "instances") || strings.Contains(string(data), "config") {
-		t.Fatal("Redis selection contains runtime configuration", string(data))
+		t.Fatal("selection contains runtime configuration")
 	}
 	if _, err := os.Stat(filepath.Join(pluginDirectory, "profile", "plugins.json")); err == nil {
 		t.Fatal("unexpected plugin state file")

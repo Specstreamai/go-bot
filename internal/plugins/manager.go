@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -72,7 +73,7 @@ func NewManager(ctx context.Context, c ManagerConfig) (*Manager, error) {
 	if m.config.Runtime.Authorization == nil {
 		m.config.Runtime.Authorization = authorization.New(m.config.Runtime.Credentials)
 	}
-	m.surface = authorization.NewSurface(ctx, m.config.Runtime.Authorization, m.changed)
+	m.surface = authorization.NewScopedSurface(ctx, m.config.Runtime.Authorization, m.changed, func(key string) bool { return !strings.HasPrefix(key, "model/") })
 	return m, nil
 }
 func (m *Manager) profile() string { return filepath.Join(m.config.Directory, "profile") }
@@ -104,6 +105,14 @@ func (m *Manager) Changes() (<-chan struct{}, <-chan struct{}) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.changes, m.ctx.Done()
+}
+
+// RedactError safely projects a runtime failure at the Host settings boundary.
+func (m *Manager) RedactError(err error) string {
+	if err == nil {
+		return ""
+	}
+	return m.redact(err.Error())
 }
 func (m *Manager) redact(message string) string { return m.config.Runtime.Credentials.Redact(message) }
 func (m *Manager) report(err error) {
@@ -428,6 +437,11 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 }
 func (m *Manager) Restart(ctx context.Context) (Status, error) {
 	return m.restart(ctx, nil)
+}
+
+// RestartWithSettings recovers the runtime using the Host's saved selection.
+func (m *Manager) RestartWithSettings(ctx context.Context, settings plugin.RuntimeSettings) (Status, error) {
+	return m.restart(ctx, &settings)
 }
 
 func (m *Manager) restart(ctx context.Context, settings *plugin.RuntimeSettings) (Status, error) {

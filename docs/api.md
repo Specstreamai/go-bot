@@ -71,10 +71,13 @@ the order stored in the session log and passed to the model. Both clients show
 user attachments above the text; assistant block order is preserved.
 
 For `POST /v1/accounts`, send `{"userId":"alice"}`. Account creation returns
-the name with HTTP 201. Model settings are available before the Host starts.
+the name with HTTP 201. User settings are owned by the Host and require it to be running.
+Controller keeps Host lifecycle/routing and client presence in Redis. The Host stores
+configuration in `.dsh/storages/account.json` and service secrets in the shared
+`.dsh/.credentials.yaml`; public responses expose key presence only.
 
-Account creation reserves one `mainSessionId` and selects OfficeCLI and agent-browser
-for automatic installation. `POST /v1/host/start` accepts an optional
+The Host initializes one stable `mainSessionId` and selects OfficeCLI and agent-browser
+for automatic installation when a new account volume is first opened. `POST /v1/host/start` accepts an optional
 `{"welcomeLocale":"zh-CN"}` (`en` is the default). Supported welcome locales are
 `en`, `zh-CN`, `zh-TW`, `es`, `ja`, `pt-BR`, `fr`, `de` and `ko`.
 It returns HTTP 200 with
@@ -145,10 +148,12 @@ responses. Unsupported codecs fall back to a download option.
 The first configured endpoint becomes the account default. Its first model
 is used when creating a session. A missing or invalid default produces
 `409 model_default_required` before the Host creates a session. A session
-selection applies at the next turn boundary. Settings requests wait for a running Host to apply saved changes. A response
-of `503 settings_saved_host_apply_failed` means Redis saved the change and the
-Host could not confirm it. Reopen the account to apply the saved settings or
-submit the update again. Public model settings responses omit API keys.
+selection applies at the next turn boundary. The Host commits configuration and
+credential references before acknowledging writes. An in-progress turn retains
+its resolved route and credentials. Controller does not push model snapshots or
+check a synchronization revision. A stopped Host returns unavailable; clients
+retain unsaved form input and can reconnect before retrying. Public model settings
+responses omit API keys.
 
 The account endpoints `/v1/settings/web-search` and
 `/v1/settings/image-generation` share a settings contract.
@@ -161,21 +166,20 @@ The account endpoints `/v1/settings/web-search` and
 | `DELETE ?provider=zhipu` | Removes that key. If it was in use, the tool is unavailable until a key is added or another provider is selected. |
 
 For existing API clients, omitting `activate` keeps the original save-and-select
-behavior. The Controller stores the selected ID and credentials separately for
-each capability and account. Only the selected credentials are sent to the
-running Host. Public responses omit keys. A response of
-`503 settings_saved_host_apply_failed` means the setting was saved but the
-running Host did not confirm it. Retry or reopen the account.
+behavior. The Host stores the selected provider and models in account.json and
+API keys as credentials records for each capability and account. It rebuilds the
+selected provider when settings or referenced credentials change. Controller
+proxies requests without persisting keys. Public responses omit keys.
 
 ## Plugins
 
-The account Redis `plugins` field contains only per-package selections:
+The Host account.json `plugins` field contains only per-package selections:
 
 ```json
 {"packages":{"@go-bot/plugin-officecli":{"catalogId":"officecli","version":"0.1.0","enabled":false}}}
 ```
 
-The Controller resolves reviewed sources while sending Host-private commands.
+The Host resolves reviewed sources against the public catalog before applying its saved selection.
 Go owns installation and the core Harness; Cordis owns plugin loading and
 resource lifetimes. No Host Redis client, local plugins.json, public multi-instance
 configuration or background retry is used.
@@ -462,8 +466,9 @@ without a browser origin still work. See the [frontend README](../frontend/READM
 
 `GET /v1/settings/proactive` reads the account preference and, when the Host is
 running, its current status. It does not start a Host. `PUT` accepts exactly
-`{"enabled": true}` or `{"enabled": false}`, saves the account's Redis Hash
-field and synchronously applies it to a running Host. `503
+`{"enabled": true}` or `{"enabled": false}`, saves the preference in Host
+account.json and applies it to the local proactive service. A stopped Host
+returns unavailable. `503
 settings_saved_host_apply_failed` means the preference was saved but not applied;
 the same PUT can be retried. No run-now endpoint is provided.
 

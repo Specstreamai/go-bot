@@ -120,3 +120,14 @@
   .proactive-footer { display: block; }.proactive-footer button { margin-top: 12px; }.host-files-header { height: 58px; }
   .account-page { padding: 18px; }.account-card { padding: 24px; }.account-card-heading { gap: 4px; }.account-preferences { gap: 0; }
 }
+
+/* ChatGPT connections keep secondary actions behind one compact menu. */
+.model-more { position: relative; flex: none; }
+.model-more-button { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; color: var(--muted); }
+.model-more-button:hover, .model-more-button[aria-expanded='true'] { background: var(--surface); color: var(--ink); }
+.model-action-menu { position: absolute; right: 0; top: calc(100% + 5px); z-index: 5; width: 170px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); box-shadow: var(--popover-shadow); }
+.model-action-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px; text-align: left; border-radius: 8px; font-size: 13px; }
+.model-action-menu button:hover, .model-action-menu button:focus-visible { background: var(--surface); }
+.model-action-menu .danger { color: var(--danger); }
+.model-connection-form { margin-top: 16px; padding: 0; border: 0; background: transparent; }
+.model-load-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }

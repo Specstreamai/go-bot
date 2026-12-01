@@ -181,9 +181,7 @@ func TestWebControllerRoutesChatRequestsToFakeECIInstance(t *testing.T) {
 	if err := manager.CreateAccount(t.Context(), "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if out := controllerCall(manager, "POST", "/v1/settings/models/endpoints", "alice", `{"name":"test","apiKey":"key","baseUrl":"https://models.example","models":["test"]}`); out.Code != 201 {
-		t.Fatal(out.Body.String())
-	}
+
 	if err := manager.Ensure(t.Context(), "alice"); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +210,7 @@ func TestWebControllerRoutesChatRequestsToFakeECIInstance(t *testing.T) {
 	seenMu.Lock()
 	defer seenMu.Unlock()
 	if len(driver.specs) != 1 || !slices.Equal(seen, []string{
-		"POST /internal/host/sessions", "GET /v1/sessions/" + id + "/stream?after=4", "DELETE /v1/sessions/" + id,
+		"POST /v1/sessions", "GET /v1/sessions/" + id + "/stream?after=4", "DELETE /v1/sessions/" + id,
 	}) {
 		t.Fatalf("requests routed to fake ECI: %v, created=%d", seen, len(driver.specs))
 	}

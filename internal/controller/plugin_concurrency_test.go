@@ -21,14 +21,14 @@ func TestSlowPluginInstallDoesNotBlockAccountRequests(t *testing.T) {
 	defer unblock()
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.URL.Path == plugin.InternalPath+"/packages/inspect":
+		case r.URL.Path == plugin.SettingsPath+"/packages":
 			close(started)
 			select {
 			case <-release:
 			case <-r.Context().Done():
 				return
 			}
-			writeJSON(w, 200, plugin.PackageInfo{Name: "fixture", Version: "1.0.0", API: "1"})
+			writeJSON(w, 200, plugin.View{})
 		case r.URL.Path == "/readyz":
 			w.WriteHeader(200)
 		case r.Method == http.MethodPut:
@@ -40,7 +40,7 @@ func TestSlowPluginInstallDoesNotBlockAccountRequests(t *testing.T) {
 	defer host.Close()
 	// Unblock the fake Host before its server cleanup if an assertion fails.
 	defer unblock()
-	store := &memoryStore{records: map[string]Account{"alice": {DesiredState: running, HostEndpoint: host.URL, HostToken: "fixture"}}}
+	store := &memoryStore{records: map[string]Account{"alice": {DesiredState: running, HostID: "fixture", HostEndpoint: host.URL, HostToken: "fixture"}}}
 	manager := New(config.Default(), nil, store)
 	manager.pluginCatalog = []catalog.Entry{{CatalogEntry: plugin.CatalogEntry{ID: "fixture", Package: "fixture", Version: "1.0.0"}, Source: plugin.Source{Type: "registry", Spec: "fixture@1.0.0"}}}
 	request := func(method, path, body string) *httptest.ResponseRecorder {

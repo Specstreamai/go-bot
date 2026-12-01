@@ -17,8 +17,6 @@ import (
 	"github.com/google/uuid"
 	"go-bot/extensions/catalog"
 	"go-bot/internal/config"
-	proactive "go-bot/internal/proactivesettings"
-	"go-bot/plugin"
 	dock "go-bot/providers/runtime/docker"
 	cloud "go-bot/providers/runtime/eci"
 	"go-bot/runtime"
@@ -41,7 +39,6 @@ type Manager struct {
 	Client *http.Client
 
 	accountLocks  [64]sync.Mutex
-	pluginLocks   [64]sync.Mutex
 	containerized bool
 	pluginCatalog []catalog.Entry
 	Catalog       *catalog.Remote
@@ -80,33 +77,22 @@ func (m *Manager) accountLock(id string) *sync.Mutex {
 	return &m.accountLocks[crc32.ChecksumIEEE([]byte(id))%uint32(len(m.accountLocks))]
 }
 
-// Package downloads serialize only plugin mutations, never ordinary account work.
-func (m *Manager) pluginLock(id string) *sync.Mutex {
-	return &m.pluginLocks[crc32.ChecksumIEEE([]byte(id))%uint32(len(m.pluginLocks))]
-}
-
 func (m *Manager) CreateAccount(ctx context.Context, id string) error {
 	if !userName.MatchString(id) {
 		return errInvalidAccount
 	}
-	defaults := plugin.Settings{}.Clone()
-	entries, err := m.marketEntries(ctx, false)
-	if err != nil {
-		return err
-	}
-	for _, release := range catalog.Latest(entries) {
-		if release.DefaultEnabled {
-			defaults.Packages[release.Package] = plugin.PackageSelection{CatalogID: release.ID, Version: release.Version, Enabled: true}
-		}
-	}
-	return m.Store.Create(ctx, id, Account{DesiredState: stopped, MainSessionID: uuid.NewString(), Plugins: &defaults, Proactive: &proactive.Settings{Enabled: false}})
+	return m.Store.Create(ctx, id, Account{DesiredState: stopped})
 }
 
 func (m *Manager) spec(id string, record Account) runtime.Spec {
 	c := m.Config
+	environment := c.HostEnvironment(id, record.HostID, record.HostToken)
+	if m.Catalog != nil && m.Catalog.URL != "" {
+		environment["GO_BOT_PLUGIN_CATALOG_URL"] = m.Catalog.URL
+	}
 	spec := runtime.Spec{
 		DeploymentID: id, RunID: record.HostID,
-		Environment:  c.HostEnvironment(id, record.HostID, record.HostToken),
+		Environment:  environment,
 		Storage:      runtime.Storage{Type: c.Storage.Type},
 		StartTimeout: c.Runtime.StartTimeout,
 		Image:        c.Runtime.Image,
@@ -168,7 +154,7 @@ func (m *Manager) Ensure(ctx context.Context, id string) error {
 	}
 	if record.DesiredState == running && record.HostEndpoint != "" {
 		if m.probe(ctx, record.HostEndpoint, record.HostToken) == nil {
-			return m.syncAccountSettings(ctx, id, record)
+			return nil
 		}
 		record.HostEndpoint = ""
 		if err := m.Store.Save(ctx, id, record); err != nil {
@@ -207,9 +193,6 @@ func (m *Manager) Ensure(ctx context.Context, id string) error {
 	for {
 		if err := m.probe(ctx, instance.Endpoint, record.HostToken); err == nil {
 			record.HostEndpoint = instance.Endpoint
-			if err := m.syncAccountSettings(ctx, id, record); err != nil {
-				return err
-			}
 			return m.Store.Save(ctx, id, record)
 		}
 		select {

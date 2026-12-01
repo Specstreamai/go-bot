@@ -492,7 +492,7 @@ paths:
         '400': {description: Invalid settings}
         '404': {description: Account not found}
         '409': {description: model_not_configured or model_selection_unavailable; enabling rejected before saving the preference}
-        '503': {description: Storage unavailable or settings_saved_host_apply_failed after a successful Redis save}
+        '503': {description: Host or storage unavailable; settings_saved_host_apply_failed if a saved preference could not be applied}
   /healthz:
     get:
       summary: Process liveness
@@ -590,16 +590,27 @@ paths:
     parameters:
     - $ref: "#/components/parameters/AccountName"
     post:
-      summary: Add an OpenAI-compatible Responses endpoint
+      summary: Add an API-key endpoint or a built-in ChatGPT plan connection
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              allOf:
-              - $ref: "#/components/schemas/ModelEndpointInput"
-              - type: object
-                required: [name, baseUrl, apiKey, models]
+              oneOf:
+              - allOf:
+                - $ref: "#/components/schemas/ModelEndpointInput"
+                - type: object
+                  required: [name, baseUrl, apiKey, models]
+                  properties:
+                    authType: {type: string, enum: [api-key]}
+                    models: {type: array, minItems: 1, items: {type: string}}
+              - allOf:
+                - $ref: "#/components/schemas/ModelEndpointInput"
+                - type: object
+                  required: [authType, provider]
+                  properties:
+                    authType: {type: string, enum: [oauth]}
+                    provider: {type: string, enum: [openai-chatgpt]}
       responses:
         '201': {description: Endpoint saved, returning endpointId and status}
         '503': {description: Settings could not be saved or the running Host could not apply them}
@@ -630,6 +641,126 @@ paths:
         '200': {description: Endpoint removed}
         '503': {description: Settings could not be saved or the running Host could not apply them}
         '404': {description: Endpoint not found}
+  /v1/settings/models/authorization:
+    parameters:
+    - $ref: "#/components/parameters/AccountName"
+    get:
+      summary: List built-in model authorizations
+      responses:
+        '200':
+          description: Model authorization entries use endpoint IDs as keys
+        '404': {description: Endpoint or authorization attempt not found}
+        '409': {description: Authorization is already running or unavailable for this operation}
+        '422': {description: Authorization or provider request did not complete}
+  /v1/settings/models/authorization/{attemptId}:
+    parameters:
+    - $ref: "#/components/parameters/AccountName"
+    - name: attemptId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    get:
+      summary: Read a model authorization attempt
+      responses:
+        '200':
+          description: Current transient attempt without submitted answers
+        '404': {description: Endpoint or authorization attempt not found}
+        '409': {description: Authorization is already running or unavailable for this operation}
+        '422': {description: Authorization or provider request did not complete}
+  /v1/settings/models/authorization/{attemptId}/answer:
+    parameters:
+    - $ref: "#/components/parameters/AccountName"
+    - name: attemptId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    post:
+      summary: Submit the current model authorization answer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [promptId]
+              properties:
+                promptId: {type: string}
+                answer: {type: string, writeOnly: true}
+                decline: {type: boolean}
+      responses:
+        '200':
+          description: Updated model authorization attempt
+        '404': {description: Endpoint or authorization attempt not found}
+        '409': {description: Authorization is already running or unavailable for this operation}
+        '422': {description: Authorization or provider request did not complete}
+  /v1/settings/models/authorization/{attemptId}/cancel:
+    parameters:
+    - $ref: "#/components/parameters/AccountName"
+    - name: attemptId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    post:
+      summary: Cancel a model authorization attempt
+      responses:
+        '200':
+          description: Settled authorization attempt
+        '404': {description: Endpoint or authorization attempt not found}
+        '409': {description: Authorization is already running or unavailable for this operation}
+        '422': {description: Authorization or provider request did not complete}
+  /v1/settings/models/endpoints/{endpointId}/authorization:
+    parameters:
+    - $ref: "#/components/parameters/AccountName"
+    - name: endpointId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    post:
+      summary: Start or repeat ChatGPT authorization
+      responses:
+        '202':
+          description: Model authorization attempt
+        '404': {description: Endpoint or authorization attempt not found}
+        '409': {description: Authorization is already running or unavailable for this operation}
+        '422': {description: Authorization or provider request did not complete}
+    delete:
+      summary: Cancel the connection authorization before retrying
+      responses:
+        '200':
+          description: Authorization settled
+        '404': {description: Endpoint or authorization attempt not found}
+        '409': {description: Authorization is already running or unavailable for this operation}
+        '422': {description: Authorization or provider request did not complete}
+  /v1/settings/models/endpoints/{endpointId}/disconnect:
+    parameters:
+    - $ref: "#/components/parameters/AccountName"
+    - name: endpointId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    post:
+      summary: Clear model OAuth tokens and retain registration
+      responses:
+        '200':
+          description: Connection disconnected
+        '404': {description: Endpoint or authorization attempt not found}
+        '409': {description: Authorization is already running or unavailable for this operation}
+        '422': {description: Authorization or provider request did not complete}
+  /v1/settings/models/endpoints/{endpointId}/available-models:
+    parameters:
+    - $ref: "#/components/parameters/AccountName"
+    - name: endpointId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    get:
+      summary: Read account-specific ChatGPT models
+      responses:
+        '200':
+          description: Visible models with slug and display_name
+        '404': {description: Endpoint or authorization attempt not found}
+        '409': {description: Authorization is already running or unavailable for this operation}
+        '422': {description: Authorization or provider request did not complete}
   /v1/settings/models/default:
     parameters:
     - $ref: "#/components/parameters/AccountName"
@@ -2115,6 +2246,7 @@ paths:
         in: query
         schema:
           type: string
+
 components:
   parameters:
     ControllerOrigin:
@@ -2478,6 +2610,9 @@ components:
     ModelEndpointInput:
       type: object
       properties:
+        authType: {type: string, enum: [api-key, oauth], default: api-key}
+        provider: {type: string, enum: [openai-chatgpt], description: Required for OAuth; service address and protocol are built in.}
+        planUsageNoticeAcknowledged: {type: boolean, description: First ChatGPT plan notice acknowledgment for this connection.}
         protocol:
           type: string
           enum: [responses, anthropic_messages]
@@ -2488,7 +2623,7 @@ components:
         apiKey: {type: string, writeOnly: true}
         models:
           type: array
-          minItems: 1
+          minItems: 0
           uniqueItems: true
-          description: Ordered model IDs. The first model is the endpoint default.
+          description: Ordered model IDs. The first is the default. API-key connections require at least one; OAuth can be saved before sign-in and selection.
           items: {type: string}

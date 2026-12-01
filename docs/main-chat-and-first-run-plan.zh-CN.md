@@ -1,5 +1,7 @@
 # 主会话与首次使用流程方案
 
+> 数据归属更新：主会话身份、用户配置和服务密钥现已迁到 Host；本文中的原 Redis/Controller 配置同步描述以 [用户设置迁入 Host](host-account-settings-plan.zh-CN.md) 为准。
+
 状态：已实现，并通过本地 Docker、真实 Web 和 Android 模拟器验收。欢迎消息采用 system → assistant 的真实初始化消息，详见 6.1。
 
 ## 1. 本次目标与产品依据
@@ -140,7 +142,7 @@ Host 的主会话身份是 Controller 每次启动同步下来的账号信息，
 
 只在新建主会话时预置一条普通 `assistant/message`，使用现有文本 content block 和历史/SSE 投影。它不是首次模型生成，也不伪造 token 用量或一次生成完成的 turn。
 
-主会话构造时，把 Header、初始 `system/message`、欢迎 `assistant/message` 和初始化结束标记通过 prepared journal 一起发布。模型上下文顺序为 system → 欢迎 assistant → 后续用户消息。初始 system 使用基础系统提示，首次 step 会按当前工具、插件、记忆等重新组装，并通过原有 append-only replace 事件替换上下文中的 system，磁盘旧记录不变。重复请求发现该日志已存在便直接复用，不通过“消息数为零”补发，不在每次登录时追加。
+主会话构造时，把 Header、初始 `system/message`、欢迎 `assistant/message` 和初始化结束标记通过 prepared journal 一起发布。模型上下文顺序为 system → 欢迎 assistant → 后续用户消息。初始 system 使用基础系统提示，首次 step 会按当前工具、插件及固定记忆使用规则等重新组装，并通过原有 append-only replace 事件替换上下文中的 system，磁盘旧记录不变。重复请求发现该日志已存在便直接复用，不通过“消息数为零”补发，不在每次登录时追加。
 
 首次创建的语言由客户端本地语言作为本次请求参数提供，仅接受 `zh-CN` / `en`。服务端未收到时使用英文。它不是账号语言字段。已有欢迎消息与普通历史一样不会因切换界面语言而重写。
 

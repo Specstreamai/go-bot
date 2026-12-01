@@ -129,7 +129,8 @@ HTTP 请求默认采用 `x-api-key`、`anthropic-version: 2023-06-01`，请求 `
 
 | Harness 内容 | Anthropic Messages 投影 |
 | --- | --- |
-| 系统提示、记忆及技能说明 | 顶层 `system`，保留既有内容与优先级 |
+| 固定系统提示与能力使用规则 | 顶层 `system`，保留既有内容与优先级 |
+| 记忆条目与运行时资料 | 用户角色背景快照，保留 runtime-context 的数据语义 |
 | 用户文本、图片 | user.content 中的 text / image |
 | 助手文本、工具调用 | 同一 assistant.content 内有序的 text / tool_use |
 | 工具返回 | 随后的 user.content 中的 tool_result，按 tool_use_id 对应 |

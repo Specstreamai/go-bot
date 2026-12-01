@@ -1,0 +1,284 @@
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"go-bot/extensions/catalog"
+	"go-bot/internal/accountsettings"
+	"go-bot/internal/plugins"
+	"go-bot/plugin"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const settingsSavedHostApplyFailed = "settings_saved_host_apply_failed"
+
+type hostPluginSettings struct {
+	store   *accountsettings.Store
+	runtime *plugins.Manager
+	market  *catalog.Remote
+	mu      sync.Mutex
+	entries []catalog.Entry
+}
+
+func (m *hostPluginSettings) marketEntries(ctx context.Context, refresh bool) ([]catalog.Entry, error) {
+	if m.entries != nil {
+		return append([]catalog.Entry{}, m.entries...), nil
+	}
+	return m.market.Entries(ctx, refresh)
+}
+func (m *hostPluginSettings) restore(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	settings, err := m.resolvePlugins(ctx, m.store.Snapshot().Plugins)
+	if err != nil {
+		return err
+	}
+	_, err = m.runtime.Apply(ctx, settings)
+	return err
+}
+
+// Resolve the saved selection against reviewed releases; account.json stores
+// neither installation sources nor Cordis runtime configuration.
+func (m *hostPluginSettings) resolvePlugins(ctx context.Context, settings plugin.Settings) (plugin.RuntimeSettings, error) {
+	resolved := plugin.RuntimeSettings{Packages: map[string]plugin.RuntimePackage{}, Instances: []plugin.InstanceConfig{}}
+	if len(settings.Packages) == 0 {
+		return resolved, nil
+	}
+	entries, err := m.marketEntries(ctx, false)
+	if err != nil {
+		return resolved, err
+	}
+	for name, selection := range settings.Packages {
+		var release *catalog.Entry
+		for i := range entries {
+			entry := &entries[i]
+			if entry.ID == selection.CatalogID && entry.Package == name && entry.Version == selection.Version {
+				release = entry
+				break
+			}
+		}
+		if release == nil {
+			return resolved, errors.New("selected_plugin_release_unavailable")
+		}
+		resolved.Packages[name] = plugin.RuntimePackage{Version: selection.Version, CatalogID: release.ID, Source: release.Source, Builds: release.Builds}
+		resolved.Instances = append(resolved.Instances, plugin.InstanceConfig{ID: release.ID, Package: name, Enabled: selection.Enabled})
+	}
+	sort.Slice(resolved.Instances, func(i, j int) bool { return resolved.Instances[i].ID < resolved.Instances[j].ID })
+	return resolved, nil
+}
+
+func (m *hostPluginSettings) pluginView(ctx context.Context, settings plugin.Settings) plugin.View {
+	status := plugin.Status{Runtime: "unavailable", Packages: []plugin.PackageInfo{}, Instances: []plugin.Instance{}}
+	if m.runtime != nil {
+		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		var err error
+		status, err = m.runtime.Status(readCtx)
+		if err != nil {
+			status.Runtime = "unavailable"
+			status.Error = "host_plugins_unavailable"
+		}
+	}
+	releases, _ := m.marketEntries(ctx, false)
+	entries := make([]plugin.CatalogEntry, 0, len(releases))
+	for _, entry := range catalog.Latest(releases) {
+		display := entry.CatalogEntry
+		display.Icon = pluginAssetURL(display.Icon, entry.Version)
+		display.Tutorials = append([]plugin.Tutorial{}, entry.Tutorials...)
+		for i := range display.Tutorials {
+			display.Tutorials[i].Video = pluginAssetURL(display.Tutorials[i].Video, entry.Version)
+			if display.Tutorials[i].Poster != "" {
+				display.Tutorials[i].Poster = pluginAssetURL(display.Tutorials[i].Poster, entry.Version)
+			}
+		}
+		entries = append(entries, display)
+		for i := range status.Packages {
+			actual := &status.Packages[i]
+			if actual.Name == entry.Package && actual.Present {
+				actual.AvailableVersion = plugin.NewerVersion(actual.Version, entry.Version)
+			}
+		}
+	}
+	return plugin.View{Catalog: entries, Settings: settings.Clone(), Status: status}
+}
+
+func (m *hostPluginSettings) savePlugins(w http.ResponseWriter, r *http.Request, settings plugin.Settings, operation, name string) {
+	if err := settings.Validate(); err != nil {
+		settingsError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := m.store.Update(r.Context(), func(d *accountsettings.Data) error { d.Plugins = settings.Clone(); return nil }); err != nil {
+		settingsError(w, http.StatusServiceUnavailable, "plugin_settings_save_failed")
+		return
+	}
+	resolved, err := m.resolvePlugins(r.Context(), settings)
+	if err == nil {
+		switch operation {
+		case "/packages/remove":
+			_, err = m.runtime.Remove(r.Context(), name, resolved)
+		case "/packages/reinstall":
+			_, err = m.runtime.Reinstall(r.Context(), name, resolved)
+		default:
+			_, err = m.runtime.Apply(r.Context(), resolved)
+		}
+	}
+	if err != nil {
+		settingsJSON(w, http.StatusBadGateway, map[string]any{"error": settingsSavedHostApplyFailed, "message": m.runtime.RedactError(err), "view": m.pluginView(r.Context(), settings)})
+		return
+	}
+
+	settingsJSON(w, http.StatusOK, m.pluginView(r.Context(), settings))
+}
+
+func (m *hostPluginSettings) pluginsHTTP(w http.ResponseWriter, r *http.Request) {
+	releases, marketErr := m.marketEntries(r.Context(), r.URL.Query().Get("refresh") == "true")
+	if marketErr != nil {
+		settingsError(w, 503, "plugin_catalog_unavailable")
+		return
+	}
+
+	if r.Method != http.MethodGet {
+		lock := &m.mu
+		lock.Lock()
+		defer lock.Unlock()
+	}
+	settings := m.store.Snapshot().Plugins.Clone()
+
+	suffix := strings.TrimPrefix(r.URL.EscapedPath(), plugin.SettingsPath)
+	if r.Method == http.MethodGet && suffix == "" {
+		settingsJSON(w, 200, m.pluginView(r.Context(), settings))
+		return
+	}
+	decode := func(value any) bool {
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+		d.DisallowUnknownFields()
+		if d.Decode(value) != nil || !errors.Is(d.Decode(new(any)), io.EOF) {
+			settingsError(w, 400, "invalid_plugin_request")
+			return false
+		}
+		return true
+	}
+	// Clients choose reviewed packages and enabled state only.
+	if r.Method == http.MethodPost && (suffix == "/packages" || (strings.HasPrefix(suffix, "/packages/") && strings.HasSuffix(suffix, "/update"))) {
+		var input struct {
+			PluginID string `json:"pluginId"`
+		}
+		if !decode(&input) {
+			return
+		}
+		var release *catalog.Entry
+		latest := catalog.Latest(releases)
+		for i := range latest {
+			if latest[i].ID == input.PluginID {
+				release = &latest[i]
+				break
+			}
+		}
+		if release == nil {
+			settingsError(w, 404, "plugin_not_in_catalog")
+			return
+		}
+		updating := suffix != "/packages"
+		installed, exists := settings.Packages[release.Package]
+		if updating {
+			name, err := url.PathUnescape(strings.TrimSuffix(strings.TrimPrefix(suffix, "/packages/"), "/update"))
+			if err != nil || name != release.Package || !exists || installed.CatalogID != release.ID {
+				settingsError(w, 404, "installed_plugin_not_found")
+				return
+			}
+		} else if exists {
+			settingsError(w, 409, "plugin_package_already_installed")
+			return
+		}
+		info, err := m.runtime.InspectPackage(r.Context(), release.Package, release.Source)
+		if err != nil {
+			settingsError(w, 422, m.runtime.RedactError(err))
+			return
+		}
+		if info.Name != release.Package || info.Version != release.Version || info.API != "1" {
+			settingsError(w, 422, "incompatible_plugin_package")
+			return
+		}
+		settings.Packages[release.Package] = plugin.PackageSelection{CatalogID: release.ID, Version: release.Version, Enabled: installed.Enabled}
+		operation := ""
+		if updating {
+			operation = "/packages/reinstall"
+		}
+		m.savePlugins(w, r, settings, operation, release.Package)
+		return
+	}
+	if r.Method == http.MethodPut && strings.HasPrefix(suffix, "/packages/") {
+		name, err := url.PathUnescape(strings.TrimPrefix(suffix, "/packages/"))
+		selection, exists := settings.Packages[name]
+		if err != nil || !exists {
+			http.NotFound(w, r)
+			return
+		}
+		var input struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if !decode(&input) {
+			return
+		}
+		if input.Enabled == nil {
+			settingsError(w, 400, "enabled_is_required")
+			return
+		}
+		selection.Enabled = *input.Enabled
+		settings.Packages[name] = selection
+		m.savePlugins(w, r, settings, "", "")
+		return
+	}
+	if r.Method == http.MethodDelete && strings.HasPrefix(suffix, "/packages/") {
+		name, err := url.PathUnescape(strings.TrimPrefix(suffix, "/packages/"))
+		if err != nil || !plugin.ValidPackageName(name) {
+			settingsError(w, 400, "invalid_package_name")
+			return
+		}
+		if _, ok := settings.Packages[name]; !ok {
+			http.NotFound(w, r)
+			return
+		}
+		delete(settings.Packages, name)
+		m.savePlugins(w, r, settings, "/packages/remove", name)
+		return
+	}
+	http.NotFound(w, r)
+}
+
+func (m *hostPluginSettings) restartPluginsHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
+	lock := &m.mu
+	lock.Lock()
+	defer lock.Unlock()
+
+	resolved, err := m.resolvePlugins(r.Context(), m.store.Snapshot().Plugins)
+	if err != nil {
+		settingsError(w, 422, err.Error())
+		return
+	}
+	// Restart applies the saved selection itself, recovering a failed runtime.
+	if _, err := m.runtime.RestartWithSettings(r.Context(), resolved); err != nil {
+		settingsError(w, 502, m.runtime.RedactError(err))
+		return
+	}
+
+	settingsJSON(w, http.StatusOK, m.pluginView(r.Context(), m.store.Snapshot().Plugins))
+}
+
+func pluginAssetURL(path, version string) string {
+	if path == "" {
+		return ""
+	}
+	return path + "?v=" + url.QueryEscape(version)
+}

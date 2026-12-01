@@ -1,9 +1,15 @@
 package integration
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"go-bot/extensions/catalog"
+	"go-bot/internal/accountsettings"
+	"go-bot/plugin"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -11,8 +17,6 @@ import (
 	"github.com/google/uuid"
 	"go-bot/internal/config"
 	"go-bot/internal/controller"
-	"go-bot/internal/modelsettings"
-	"go-bot/internal/proactive"
 	dock "go-bot/providers/runtime/docker"
 	"go-bot/runtime"
 	dockerapi "go-bot/thirdparty/docker"
@@ -86,17 +90,8 @@ func newFixtureManagerForAccount(t *testing.T, c config.Config, account string) 
 	if err := manager.CreateAccount(ctx, account); err != nil {
 		t.Fatal(err)
 	}
-	// Unrelated deterministic fixtures exercise a requested user turn. The
-	// proactive integration explicitly enables the independent background Agent.
-	if err := store.SaveProactiveSettings(ctx, account, proactive.Settings{Enabled: false}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SaveModelCatalog(ctx, account, modelsettings.Catalog{
-		DefaultEndpointID: "fixture",
-		Endpoints:         map[string]modelsettings.Endpoint{"fixture": {Name: "Fixture", BaseURL: model.BaseURL, APIKey: model.APIKey, Models: []string{model.Name}}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	seedFixtureAccount(t, ctx, c, account, model, plugin.Settings{})
+
 	return &fixtureManager{Manager: manager, driver: dockerDriver, account: account}
 }
 
@@ -145,4 +140,49 @@ func (m *fixtureManager) HandlerWithWeb(options controller.WebOptions) http.Hand
 		r.Header.Set(controller.UserHeader, m.account)
 		handler.ServeHTTP(w, r)
 	})
+}
+
+func seedFixtureAccount(t *testing.T, ctx context.Context, c config.Config, user string, model config.MainModel, choices plugin.Settings) {
+	t.Helper()
+	if choices.Packages == nil {
+		choices = plugin.Settings{}.Clone()
+		entries, err := catalog.NewRemote(catalog.DefaultURL).Entries(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range catalog.Latest(entries) {
+			if e.DefaultEnabled {
+				choices.Packages[e.Package] = plugin.PackageSelection{CatalogID: e.ID, Version: e.Version, Enabled: true}
+			}
+		}
+	}
+	d := accountsettings.New(user, choices)
+	records := map[string]any{}
+	if model.Name != "" {
+		key := ""
+		if model.APIKey != "" {
+			key = "model/fixture"
+			records[key] = map[string]string{"kind": "api-key", "key": model.APIKey}
+		}
+		d.Models = accountsettings.Models{DefaultEndpointID: "fixture", Endpoints: map[string]accountsettings.Endpoint{"fixture": {Name: "Fixture", Protocol: model.Protocol, BaseURL: model.BaseURL, Models: []string{model.Name}, CredentialKey: key}}}
+	}
+	if c.Web.APIKey != "" {
+		records["web-search/fixture"] = map[string]string{"kind": "api-key", "key": c.Web.APIKey}
+		d.WebSearch = accountsettings.Provider{Provider: c.Web.Provider, Entries: map[string]accountsettings.ProviderEntry{c.Web.Provider: {CredentialKey: "web-search/fixture"}}}
+	}
+	input, _ := json.Marshal(map[string]any{"account": d, "credentials": map[string]any{"records": records}})
+	if _, err := exec.CommandContext(ctx, "docker", "volume", "create", dock.DataVolumeName(user)).Output(); err != nil {
+		t.Fatal(err)
+	}
+	script := `import json,sys,pathlib,os,yaml
+v=json.load(sys.stdin)
+p=pathlib.Path('/root/harness/.dsh');(p/'storages').mkdir(parents=True,exist_ok=True,mode=0o700)
+for f,b in [(p/'storages/account.json',json.dumps(v['account'])),(p/'.credentials.yaml',yaml.safe_dump(v['credentials']))]:
+ f.write_text(b);f.chmod(0o600)
+`
+	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-i", "--network", "none", "--mount", "type=volume,source="+dock.DataVolumeName(user)+",target=/root/harness", "--entrypoint", "python3", c.Runtime.Image, "-c", script)
+	cmd.Stdin = bytes.NewReader(input)
+	if err := cmd.Run(); err != nil {
+		t.Fatal("seed Host fixture volume", err)
+	}
 }

@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"sync"
@@ -41,13 +42,19 @@ func (s *hostWebSearch) handle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if err := s.configure(settings); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+func (s *hostWebSearch) configure(settings providersettings.Selection) error {
 	if settings.Provider == "" {
 		settings.Provider = webproviders.Default
 	}
 	factory, supported := webproviders.Lookup(settings.Provider)
 	if !supported || settings.Model != "" {
-		http.Error(w, "invalid web search settings", http.StatusBadRequest)
-		return
+		return errors.New("invalid web search settings")
 	}
 	if settings.Provider == webproviders.Default {
 		factory = s.defaultFactory
@@ -55,20 +62,18 @@ func (s *hostWebSearch) handle(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.selection == settings {
-		w.WriteHeader(http.StatusNoContent)
-		return
+		return nil
 	}
 	var provider web.SearchProvider
 	if settings.APIKey != "" || webproviders.KeyOptional(settings.Provider) {
 		var err error
 		provider, err = factory(web.Options{APIKey: settings.APIKey})
 		if err != nil {
-			http.Error(w, "invalid web search settings", http.StatusBadRequest)
-			return
+			return errors.New("invalid web search settings")
 		}
 	}
 	s.provider, s.selection = provider, settings
-	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func decodeProviderSelection(w http.ResponseWriter, r *http.Request) (providersettings.Selection, bool) {

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"go-bot/internal/clientlocale"
-	"go-bot/internal/modelsettings"
 	proactive "go-bot/internal/proactivesettings"
 	mcpconfig "go-bot/mcp"
 	"go-bot/plugin"
@@ -128,28 +127,11 @@ func (m *Manager) HandlerWithWeb(web WebOptions) http.Handler {
 			m.authorizationHTTP(w, r, id)
 		case r.URL.Path == mcpconfig.RuntimePath || strings.HasPrefix(r.URL.Path, mcpconfig.RuntimePath+"/"):
 			m.mcpHTTP(w, r, id)
-		case isPlugins:
-			m.pluginsHTTP(w, r, id)
-		case r.URL.Path == "/v1/host/plugins/runtime/restart":
-			m.restartPluginsHTTP(w, r, id)
+		case isPlugins || r.URL.Path == "/v1/host/plugins/runtime/restart":
+			m.forward(w, r, id)
 		case isHost:
 			m.hostHTTP(w, r, id)
-		case r.URL.Path == webSearchSettingsPath:
-			m.providerSettingsHTTP(w, r, id, searchSettings)
-		case r.URL.Path == proactive.SettingsPath:
-			m.proactiveSettingsHTTP(w, r, id)
-		case r.URL.Path == imageSettingsPath:
-			m.providerSettingsHTTP(w, r, id, imageSettings)
-		case isSettings:
-			m.modelSettingsHTTP(w, r, id)
-		case r.URL.Path == "/v1/sessions" && r.Method == http.MethodPost:
-			m.createSessionHTTP(w, r, id)
 		default:
-			sessionID, action, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/sessions/"), "/")
-			if action == "model" && uuid.Validate(sessionID) == nil {
-				m.sessionModelHTTP(w, r, id, sessionID)
-				return
-			}
 			m.forward(w, r, id)
 		}
 	})
@@ -227,16 +209,17 @@ func (m *Manager) hostHTTP(w http.ResponseWriter, r *http.Request, id string) {
 			record, readErr := m.Store.Get(ctx, id)
 			if readErr != nil {
 				err = readErr
-			} else if record.MainSessionID != "" {
-				code, prepareErr := m.requestHost(ctx, record, http.MethodPost, "/internal/host/sessions/main", map[string]string{"sessionId": record.MainSessionID, "locale": input.WelcomeLocale}, nil)
-				if prepareErr != nil || code != http.StatusOK {
+			} else {
+				var main struct {
+					MainSessionID string `json:"mainSessionId"`
+				}
+				code, prepareErr := m.requestHost(ctx, record, http.MethodPost, "/internal/host/sessions/main", map[string]string{"locale": input.WelcomeLocale}, &main)
+				if prepareErr != nil || code != http.StatusOK || uuid.Validate(main.MainSessionID) != nil {
 					err = errors.New("main_session_unavailable")
 				} else {
-					writeJSON(w, http.StatusOK, map[string]string{"mainSessionId": record.MainSessionID})
+					writeJSON(w, 200, main)
 					return
 				}
-			} else {
-				err = errors.New("main_session_unconfigured")
 			}
 		}
 	case r.URL.Path == "/v1/host/stop" && r.Method == http.MethodPost:
@@ -283,64 +266,6 @@ func (m *Manager) forward(w http.ResponseWriter, r *http.Request, id string) {
 	if err == nil && (record.DesiredState != running || record.HostEndpoint == "" || record.HostID == "") {
 		err = errHostUnavailable
 	}
-	if err == nil && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/sessions/") {
-		sessionID, action, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/sessions/"), "/")
-		if action == "messages" {
-			state, loadErr := m.Store.LoadModels(r.Context(), id)
-			if loadErr != nil {
-				lock.Unlock()
-				httpError(w, http.StatusServiceUnavailable, "model_settings_unavailable")
-				return
-			}
-			if !m.hostHasModelRevision(r.Context(), record, state.Revision) {
-				lock.Unlock()
-				httpError(w, http.StatusServiceUnavailable, "host_model_settings_unavailable")
-				return
-			}
-			if uuid.Validate(sessionID) != nil {
-				lock.Unlock()
-				http.NotFound(w, r)
-				return
-			}
-			choice, _, choiceErr := m.sessionModelSelection(r.Context(), record, state, sessionID)
-			if choiceErr != nil {
-				lock.Unlock()
-				httpError(w, http.StatusServiceUnavailable, "session_model_unavailable")
-				return
-			}
-			if choiceErr == nil && choice == (modelsettings.Selection{}) && sessionID == record.MainSessionID {
-				choice = state.Catalog.Default()
-				if _, valid := state.Catalog.Resolve(choice); valid == nil {
-					revision, saveErr := m.Store.SaveSessionModel(r.Context(), id, sessionID, choice)
-					if saveErr != nil {
-						lock.Unlock()
-						httpError(w, 503, "model_settings_write_failed")
-						return
-					}
-					state.Sessions[sessionID], state.Revision = choice, revision
-					if m.syncModels(r.Context(), record, state) != nil {
-						lock.Unlock()
-						httpError(w, 503, "host_model_settings_unavailable")
-						return
-					}
-				}
-			}
-			if _, routeErr := state.Catalog.Resolve(choice); routeErr != nil {
-				code, existsErr := m.requestHost(r.Context(), record, http.MethodGet, "/internal/host/sessions/"+sessionID+"/exists", nil, nil)
-				lock.Unlock()
-				if code == http.StatusNotFound {
-					http.NotFound(w, r)
-					return
-				}
-				if existsErr != nil || code != http.StatusNoContent {
-					httpError(w, http.StatusServiceUnavailable, "session_unavailable")
-					return
-				}
-				httpError(w, http.StatusConflict, routeErr.Error())
-				return
-			}
-		}
-	}
 
 	lock.Unlock()
 	if err != nil {
@@ -364,8 +289,12 @@ func (m *Manager) forward(w http.ResponseWriter, r *http.Request, id string) {
 			req.Out.Header.Del(ClientHeader)
 			req.Out.Header.Del(mcpconfig.ControllerOriginHeader)
 			req.Out.Header.Del(mcpconfig.OAuthCallbackHeader)
+			req.Out.Header.Del(plugin.AuthorizationCallbackHeader)
 			if redirect := oauthCallbackFromContext(req.In.Context()); redirect != "" {
 				req.Out.Header.Set(mcpconfig.OAuthCallbackHeader, redirect)
+				if callback := pluginCallbackBase(redirect); callback != "" {
+					req.Out.Header.Set(plugin.AuthorizationCallbackHeader, callback)
+				}
 			}
 			req.Out.Header.Set("Authorization", "Bearer "+record.HostToken)
 		},
