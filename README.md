@@ -17,10 +17,6 @@ Run locally with Docker for personal use, development, and testing.
 Go Bot remembers your context and stays attentive to what matters to you,
 bringing useful discoveries and ideas into the conversation on its own.
 
-Teams can use Alibaba Cloud Elastic Container Instance (ECI) to build their
-own personal agent products, with a dedicated Host for each account, optional
-persistent storage, and room for their own frontends and service integrations.
-
 - **Personal Spaces.** Describe the dashboard, planner, or tool you need. Go Bot builds an interactive Space just for you, which you can keep refining through conversation.
 - **Web research and browser automation.** Search the web through a configured provider. Use Chromium to navigate pages, interact with forms, and capture screenshots.
 - **Image generation and editing.** Generate images from text or use uploaded images as references. Results appear directly in chat.
@@ -33,8 +29,6 @@ Use the Controller's HTTP and server-sent events (SSE) API to
 build your own mobile, desktop, or messaging interface. [HTTP API](docs/api.md) · [Minimal frontend example](examples/frontend-minimal/index.html)
 
 [Configuration](docs/configuration.md) · [Deployment](docs/deployment.md) · [HTTP API](docs/api.md) · [Architecture](docs/architecture.md) · [Plugins](https://github.com/xyc999-ai/go-bot-plugins)
-
-## Clients and downloads
 
 <p align="center">
   <a href="https://github.com/xyc999-ai/go-bot/releases/latest"><img src="assets/downloads/macos-arm64.svg" alt="Download Go Bot for macOS Apple Silicon (ARM64)"></a>
@@ -62,7 +56,7 @@ something entirely your own. Open it from the conversation or sidebar, use it di
 and keep your updates saved. When your needs change, tell Go Bot what to adjust:
 the layout, the content, or the features. Your Space grows with you.
 
-[![Watch the Family Life Space demo](docs/showcase/mobile/spaces-family-life-en.jpg)](docs/showcase/mobile/spaces-family-life-en.mp4)
+https://github.com/user-attachments/assets/58b53c44-06d1-42b9-8b1e-a351f4d228ba
 
 [Watch the demo](docs/showcase/mobile/spaces-family-life-en.mp4) · From a conversation to a working Family Life Space.
 
@@ -434,7 +428,8 @@ or contact the project author directly:
 - WeChat: `Xyc--999`
 - X: [@xyc_999](https://x.com/xyc_999)
 
-Teams and individuals interested in commercializing the project are also welcome to get in touch.
+If you or your team are interested in commercializing this project, please get in touch using the contact details above. I'd be happy to join you and build a great product together.
+The project also needs a strong ecosystem to grow into a product that helps people solve everyday problems and make daily life more efficient.
 
 ### QQ community
 
