@@ -9,8 +9,9 @@ try{
   let result
   switch(request.method){
     case 'inspect':result=await manager.inspect(request.name,request.source);break
-    case 'install':result=await manager.install(request.name,request.source,{builds:request.builds??[]});break
+    case 'install':result=await manager.install(request.name,request.source,{builds:request.builds??[],rebuild:!!request.rebuild});break
     case 'remove':result=await manager.remove(request.name);break
+    case 'check':result=await manager.check(request.name);break
     case 'list':result=await manager.installed();break
     default:throw new RuntimeError('METHOD_NOT_FOUND','Unknown package operation')
   }

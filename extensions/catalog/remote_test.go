@@ -56,6 +56,9 @@ func TestRemoteRefreshPreservesSelectedReleasesAndLastValidSnapshot(t *testing.T
 	}
 	for _, failure := range []int32{3, 4} {
 		version.Store(failure)
+		if _, err := remote.FreshEntries(t.Context()); err == nil {
+			t.Fatal("strict latest refresh accepted a stale catalog")
+		}
 		current, err = remote.Entries(t.Context(), true)
 		if err != nil || len(current) != 2 {
 			t.Fatal("lost known good market", err)

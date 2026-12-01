@@ -14,6 +14,7 @@ test('a native plugin package runs only approved native pnpm scripts, activates,
   await mkdir(profile)
   const name='@fixture/inventory'
   await writeFile(join(source,'package.json'),JSON.stringify({name,version:'1.0.0',type:'module',exports:'./index.mjs',files:['index.mjs'],
+    dependencies:{'@go-bot/plugin-sdk':'999.0.0'},
     peerDependencies:{'@go-bot/plugin-sdk':'^1.0.0'},
     scripts:{postinstall:'node -e "require(\'fs\').writeFileSync(\'built.txt\',\'built\')"'},
     goBot:{api:'1'}}))
@@ -65,4 +66,28 @@ test('package sources reject credentials in URLs, floating persisted versions an
   ])assert.throws(()=>validateSource(name,source,{fixed:true}))
   assert.doesNotThrow(()=>validateSource('@fixture/provider',{type:'registry',spec:'@fixture/provider@1.2.3'},{fixed:true}))
   assert.doesNotThrow(()=>validateSource('valid',{type:'git',spec:'git+https://example.com/repo.git#'+'a'.repeat(40)},{fixed:true}))
+})
+
+test('local checks never implicitly reinstall a dependency and explicit coverage repairs it', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'go-bot-local-check-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const source = join(directory, 'source'), profile = join(directory, 'profile')
+  await mkdir(source); await mkdir(profile)
+  const dependency = join(directory, 'outside-profile'), calls = join(directory, 'install-calls')
+  const name = '@fixture/local-check'
+  await writeFile(join(source, 'package.json'), JSON.stringify({ name, version: '1.0.0', type: 'module', exports: './index.mjs', goBot: { api: '1' }, scripts: { postinstall: 'node install.mjs', 'go-bot:check': 'node check.mjs' } }))
+  await writeFile(join(source, 'index.mjs'), 'export function apply() {}')
+  await writeFile(join(source, 'install.mjs'), `import fs from 'node:fs';fs.appendFileSync(${JSON.stringify(calls)},'installed\\n');fs.writeFileSync(${JSON.stringify(dependency)},'ready')`)
+  await writeFile(join(source, 'check.mjs'), `import fs from 'node:fs';if(!fs.existsSync(${JSON.stringify(dependency)}))throw new Error('local dependency missing')`)
+  const manager = new Packages({ directory: profile })
+  const declared = { type: 'directory', spec: source }
+  await manager.install(name, declared, { builds: [name] })
+  await manager.check(name)
+  await rm(dependency)
+  const before = await readFile(calls, 'utf8')
+  await assert.rejects(manager.check(name), /local dependency missing/)
+  assert.equal(await readFile(calls, 'utf8'), before)
+  await manager.install(name, declared, { builds: [name], rebuild: true })
+  await manager.check(name)
+  assert.ok((await readFile(calls, 'utf8')).length > before.length)
 })

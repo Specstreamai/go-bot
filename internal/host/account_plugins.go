@@ -31,17 +31,10 @@ func (m *hostPluginSettings) marketEntries(ctx context.Context, refresh bool) ([
 	if m.entries != nil {
 		return append([]catalog.Entry{}, m.entries...), nil
 	}
-	return m.market.Entries(ctx, refresh)
-}
-func (m *hostPluginSettings) restore(ctx context.Context) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	settings, err := m.resolvePlugins(ctx, m.store.Snapshot().Plugins)
-	if err != nil {
-		return err
+	if refresh {
+		return m.market.FreshEntries(ctx)
 	}
-	_, err = m.runtime.Apply(ctx, settings)
-	return err
+	return m.market.Entries(ctx, false)
 }
 
 // Resolve the saved selection against reviewed releases; account.json stores
@@ -51,10 +44,19 @@ func (m *hostPluginSettings) resolvePlugins(ctx context.Context, settings plugin
 	if len(settings.Packages) == 0 {
 		return resolved, nil
 	}
-	entries, err := m.marketEntries(ctx, false)
-	if err != nil {
-		return resolved, err
+	var installed []plugin.PackageInfo
+	if m.runtime != nil {
+		var listErr error
+		installed, listErr = m.runtime.InstalledPackages(ctx)
+		if listErr != nil {
+			return resolved, listErr
+		}
 	}
+	actual := map[string]plugin.PackageInfo{}
+	for _, info := range installed {
+		actual[info.Name] = info
+	}
+	entries, marketErr := m.marketEntries(ctx, false)
 	for name, selection := range settings.Packages {
 		var release *catalog.Entry
 		for i := range entries {
@@ -65,7 +67,14 @@ func (m *hostPluginSettings) resolvePlugins(ctx context.Context, settings plugin
 			}
 		}
 		if release == nil {
-			return resolved, errors.New("selected_plugin_release_unavailable")
+			info := actual[name]
+			if !info.Present || info.Version != selection.Version || info.Source.Type == "installed" {
+				if marketErr != nil {
+					return resolved, marketErr
+				}
+				return resolved, errors.New("selected_plugin_release_unavailable")
+			}
+			release = &catalog.Entry{CatalogEntry: plugin.CatalogEntry{ID: selection.CatalogID, Package: name, Version: selection.Version}, Source: info.Source}
 		}
 		resolved.Packages[name] = plugin.RuntimePackage{Version: selection.Version, CatalogID: release.ID, Source: release.Source, Builds: release.Builds}
 		resolved.Instances = append(resolved.Instances, plugin.InstanceConfig{ID: release.ID, Package: name, Enabled: selection.Enabled})
@@ -86,6 +95,21 @@ func (m *hostPluginSettings) pluginView(ctx context.Context, settings plugin.Set
 			status.Error = "host_plugins_unavailable"
 		}
 	}
+	settings = m.store.Snapshot().Plugins.Clone()
+	rows := status.Instances[:0]
+	for _, row := range status.Instances {
+		if _, exists := settings.Packages[row.Package]; exists || row.State == "installing" {
+			rows = append(rows, row)
+		}
+	}
+	status.Instances = rows
+	packages := status.Packages[:0]
+	for _, info := range status.Packages {
+		if _, exists := settings.Packages[info.Name]; exists {
+			packages = append(packages, info)
+		}
+	}
+	status.Packages = packages
 	releases, _ := m.marketEntries(ctx, false)
 	entries := make([]plugin.CatalogEntry, 0, len(releases))
 	for _, entry := range catalog.Latest(releases) {
@@ -111,35 +135,26 @@ func (m *hostPluginSettings) pluginView(ctx context.Context, settings plugin.Set
 
 func (m *hostPluginSettings) savePlugins(w http.ResponseWriter, r *http.Request, settings plugin.Settings, operation, name string) {
 	if err := settings.Validate(); err != nil {
-		settingsError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := m.store.Update(r.Context(), func(d *accountsettings.Data) error { d.Plugins = settings.Clone(); return nil }); err != nil {
-		settingsError(w, http.StatusServiceUnavailable, "plugin_settings_save_failed")
+		settingsError(w, 400, err.Error())
 		return
 	}
 	resolved, err := m.resolvePlugins(r.Context(), settings)
 	if err == nil {
-		switch operation {
-		case "/packages/remove":
+		if operation == "/packages/remove" {
 			_, err = m.runtime.Remove(r.Context(), name, resolved)
-		case "/packages/reinstall":
-			_, err = m.runtime.Reinstall(r.Context(), name, resolved)
-		default:
-			_, err = m.runtime.Apply(r.Context(), resolved)
+		} else {
+			_, err = m.runtime.ApplyPrepared(r.Context(), resolved)
 		}
 	}
-	if err != nil {
-		settingsJSON(w, http.StatusBadGateway, map[string]any{"error": settingsSavedHostApplyFailed, "message": m.runtime.RedactError(err), "view": m.pluginView(r.Context(), settings)})
-		return
+	if err == nil {
+		err = m.writePlugins(r.Context(), settings)
 	}
-
-	settingsJSON(w, http.StatusOK, m.pluginView(r.Context(), settings))
+	m.pluginReply(w, r, err)
 }
 
 func (m *hostPluginSettings) pluginsHTTP(w http.ResponseWriter, r *http.Request) {
 	releases, marketErr := m.marketEntries(r.Context(), r.URL.Query().Get("refresh") == "true")
-	if marketErr != nil {
+	if marketErr != nil && r.Method != http.MethodGet {
 		settingsError(w, 503, "plugin_catalog_unavailable")
 		return
 	}
@@ -197,21 +212,9 @@ func (m *hostPluginSettings) pluginsHTTP(w http.ResponseWriter, r *http.Request)
 			settingsError(w, 409, "plugin_package_already_installed")
 			return
 		}
-		info, err := m.runtime.InspectPackage(r.Context(), release.Package, release.Source)
-		if err != nil {
-			settingsError(w, 422, m.runtime.RedactError(err))
-			return
-		}
-		if info.Name != release.Package || info.Version != release.Version || info.API != "1" {
-			settingsError(w, 422, "incompatible_plugin_package")
-			return
-		}
-		settings.Packages[release.Package] = plugin.PackageSelection{CatalogID: release.ID, Version: release.Version, Enabled: installed.Enabled}
-		operation := ""
-		if updating {
-			operation = "/packages/reinstall"
-		}
-		m.savePlugins(w, r, settings, operation, release.Package)
+		err := m.installLatest(r.Context(), release.Package, release.ID, installed.Enabled)
+		err = errors.Join(err, m.applySaved(r.Context()))
+		m.pluginReply(w, r, err)
 		return
 	}
 	if r.Method == http.MethodPut && strings.HasPrefix(suffix, "/packages/") {
@@ -230,6 +233,20 @@ func (m *hostPluginSettings) pluginsHTTP(w http.ResponseWriter, r *http.Request)
 		if input.Enabled == nil {
 			settingsError(w, 400, "enabled_is_required")
 			return
+		}
+		if *input.Enabled {
+			if _, err := m.runtime.CheckPackage(r.Context(), name, selection.Version); err != nil {
+				if r.Context().Err() != nil {
+					m.pluginReply(w, r, r.Context().Err())
+					return
+				}
+				if err = m.invalidate(r.Context(), name); err == nil {
+					err = m.installLatest(r.Context(), name, selection.CatalogID, true)
+				}
+				err = errors.Join(err, m.applySaved(r.Context()))
+				m.pluginReply(w, r, err)
+				return
+			}
 		}
 		selection.Enabled = *input.Enabled
 		settings.Packages[name] = selection

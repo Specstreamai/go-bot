@@ -40,6 +40,15 @@ func cloneEntries(entries []Entry) []Entry {
 // failed fetch is an error, not an empty market. Invalid content never replaces
 // a known-good catalog, including when a caller explicitly requests refresh.
 func (s *Remote) Entries(ctx context.Context, force bool) ([]Entry, error) {
+	return s.entriesWithFallback(ctx, force, true)
+}
+
+// FreshEntries never labels a stale cached snapshot as the latest installation target.
+func (s *Remote) FreshEntries(ctx context.Context) ([]Entry, error) {
+	return s.entriesWithFallback(ctx, true, false)
+}
+
+func (s *Remote) entriesWithFallback(ctx context.Context, force, fallback bool) ([]Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !force && s.entries != nil && time.Since(s.checked) < s.TTL {
@@ -83,7 +92,7 @@ func (s *Remote) Entries(ctx context.Context, force bool) ([]Entry, error) {
 			}
 		}
 	}
-	if s.entries != nil {
+	if fallback && s.entries != nil {
 		s.checked = time.Now()
 		return cloneEntries(s.entries), nil
 	}

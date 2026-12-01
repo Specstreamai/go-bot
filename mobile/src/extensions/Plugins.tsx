@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, BackHandler } fro
 import { ChevronRight, KeyRound, MoreHorizontal, Plus, Puzzle, RefreshCw, Trash2 } from 'lucide-react-native'
 import { useLocale } from '../locale'
 import { accent, Button, edge, Hint, IconButton, ink, muted, Panel, s, Sheet, SheetScroll, type PageChrome } from '../ui'
-import { installPackage, loadPlugins, removePackage, restartPlugins, setPluginEnabled, updatePackage } from './api'
+import { installPackage, loadPlugins, removePackage, setPluginEnabled, updatePackage } from './api'
 import { confirmChange, Empty, Fact, Feedback, Fold, Loading, State, TextAction, Toggle, Toolbar, useManagement, x, type ScreenProps } from './shared'
 import { Authorizations, usePluginAuthorizations } from './Authorizations'
 import { localize } from '../../../frontend/src/extensions/catalog'
@@ -16,13 +16,13 @@ export function Plugins(props: ScreenProps & PageChrome & { embedded?: boolean; 
  const { api } = props, { t, language } = useLocale(), m = useManagement(props, loadPlugins)
  const [tab, setTab] = useState<'market' | 'installed'>('market'), [selected, setSelected] = useState<string>(), [authorization, setAuthorization] = useState(false), [menu, setMenu] = useState<string>()
  const listOffset = useRef(0)
- const selectedBusy = !!selected && m.busy.endsWith(':' + selected)
+ const selectedBusy = !!selected && (m.busy.endsWith(':' + selected) || m.view?.status.instances.some(row => row.package === selected && row.state === 'installing'))
  const busyName = m.view?.catalog.find(row => m.busy.endsWith(':' + row.package))?.name
  const view = m.view, info = view?.status.packages.find(pkg => pkg.name === selected), saved = selected ? view?.settings.packages[selected] : undefined
  const entry = view?.catalog.find(item => item.package === selected), actual = view?.status.instances.find(row => row.package === selected)
  const preparing = ['installing', 'loading'].includes(actual?.state ?? '')
  const connections = usePluginAuthorizations(props, actual?.state === 'ready' && saved?.enabled ? [actual.id] : [])
- const names = Object.keys(view?.settings.packages ?? {}).sort(), title = entry ? entry.name : info?.title || selected || ''
+ const names = [...new Set([...Object.keys(view?.settings.packages ?? {}), ...(view?.status.instances.filter(row => row.state === 'installing').map(row => row.package) ?? [])])].sort(), title = entry ? entry.name : info?.title || selected || ''
  const install = async (name: string) => {
   const release = view?.catalog.find(row => row.package === name)
   if (release) await m.run('install:' + name, () => installPackage(api, release.pluginId), 'Plugin and dependencies installed. Enable it to use its capabilities.')
@@ -43,7 +43,7 @@ export function Plugins(props: ScreenProps & PageChrome & { embedded?: boolean; 
     <Feedback error={m.error} notice={m.notice} />
     {m.busy && <View style={s.row}><ActivityIndicator size="small" color={accent} /><Text style={s.meta}>{busyName ? busyName + ' · ' : ''}{t(m.busy.startsWith('install:') ? 'Installing…' : 'Applying plugin changes…')}</Text></View>}
     {info?.availableVersion && entry && <Panel><View style={s.row}><View style={{flex:1,gap:6}}><Text style={s.caption}>{t('Update available')}</Text><Text style={s.meta}>{info.version} → {info.availableVersion}</Text></View><Button label={t('Update plugin')} busy={!!m.busy} onPress={() => { void m.run('install:' + selected, () => updatePackage(api, selected, entry.pluginId)) }} /></View></Panel>}
-    {!saved ? <Button primary busy={selectedBusy} disabled={!!m.busy} label={t('Install plugin')} onPress={() => { void install(selected) }}><Plus size={18} color="#fff" /></Button> : <Panel style={{paddingVertical:20}}><View style={[s.row,{justifyContent:'space-between'}]}><Text style={s.meta}>{t('Plugin status')}</Text>{!selectedBusy && <State value={actual?.state ?? (saved.enabled ? 'unavailable' : 'disabled')} />}</View><Toggle label="Enable plugin" checked={saved.enabled} disabled={!!m.busy || preparing} onChange={enabled => { void m.run('settings:' + selected, () => setPluginEnabled(api, selected, enabled)) }} />{!selectedBusy && <Hint error>{actual?.error || view.status.error}</Hint>}</Panel>}
+    {!saved ? <Button primary busy={selectedBusy} disabled={!!m.busy || selectedBusy} label={t(selectedBusy ? 'Installing…' : 'Install plugin')} onPress={() => { void install(selected) }}><Plus size={18} color="#fff" /></Button> : <Panel style={{paddingVertical:20}}><View style={[s.row,{justifyContent:'space-between'}]}><Text style={s.meta}>{t('Plugin status')}</Text>{!selectedBusy && <State value={actual?.state ?? (saved.enabled ? 'unavailable' : 'disabled')} />}</View><Toggle label="Enable plugin" checked={saved.enabled && actual?.state === 'ready'} disabled={!!m.busy || preparing} onChange={enabled => { void m.run('settings:' + selected, () => setPluginEnabled(api, selected, enabled)) }} />{!selectedBusy && <Hint error>{actual?.error || view.status.error}</Hint>}</Panel>}
     {entry && <>
      <View style={{gap:15,paddingVertical:8}}><Fact label="Version" value={info?.present ? info.version : entry.version} /><Fact label="Maintainer" value={entry.maintainer} /><Fact label="License" value={entry.license} /></View>
 
@@ -66,13 +66,11 @@ export function Plugins(props: ScreenProps & PageChrome & { embedded?: boolean; 
        {m.busy === 'install:' + name || state?.state === 'installing' ? <ActivityIndicator style={{width:44}} color={accent} /> : <IconButton label={t(saved ? 'More options' : 'Install plugin') + ': ' + label} disabled={!!m.busy || state?.state === 'loading'} onPress={() => { if (saved) setMenu(name); else void install(name) }}>{saved ? <MoreHorizontal size={20} color={muted} /> : <Plus size={22} color={muted} />}</IconButton>}
       </View>
      })}</View>
-     {tab === 'installed' && <Fold label="Plugin runtime"><View style={s.row}><State value={view.status.runtime} /><TextAction label="Restart" disabled={!!m.busy} onPress={() => { void m.run('restart',() => restartPlugins(api)) }} /></View><Hint error>{view.status.error}</Hint></Fold>}
     </>}
    </>}
  </SheetScroll>
  {menu && <Sheet title={t('More options')} onClose={() => setMenu(undefined)} raised={18}><SheetScroll>
   {!selected && <TextAction label="Plugin details" onPress={() => { setSelected(menu);setMenu(undefined) }} />}
-  <TextAction label="Reinstall plugin" onPress={() => { const name=menu, release=view?.catalog.find(row=>row.package===name);setMenu(undefined);if(release) void m.run('install:'+name,()=>updatePackage(api,name,release.pluginId)) }} />
   <TextAction label="Uninstall" destructive onPress={() => { const name=menu;setMenu(undefined);void confirmChange('Uninstall this package? Its credentials and workspace files will stay on disk.',t).then(async ok=>{if(ok && await m.run('remove:'+name,()=>removePackage(api,name)))setSelected(undefined)}) }} />
  </SheetScroll></Sheet>}
  </>

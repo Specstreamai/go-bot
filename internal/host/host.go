@@ -94,7 +94,7 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 		marketURL = catalog.DefaultURL
 	}
 	market := catalog.NewRemote(marketURL)
-	account, err := openAccountSettings(ctx, dshHome, c.Host.AccountID, credentialStore, market)
+	account, newAccount, err := openAccountSettings(ctx, dshHome, c.Host.AccountID, credentialStore, market)
 	if err != nil {
 		return fmt.Errorf("open account settings: %w", err)
 	}
@@ -502,7 +502,7 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	}
 	accountPlugins := &hostPluginSettings{store: account, runtime: extensions, market: market}
 	go func() {
-		if err := accountPlugins.restore(runCtx); err != nil {
+		if err := accountPlugins.restore(runCtx, newAccount); err != nil {
 			slog.Warn("restore saved plugins", "error", err)
 		}
 	}()

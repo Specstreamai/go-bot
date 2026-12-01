@@ -53,6 +53,7 @@ commands, use the guides above.
 | [Host event stream](host-event-stream-plan.zh-CN.md) | Shared client stream and in-chat questions/approvals |
 | [Business plugin system](host-bridge-plugin-system-plan.zh-CN.md) | Cordis, asynchronous Host Bridge and Go core services |
 | [Default capability plugins](agent-browser-officecli-plugin-plan.zh-CN.md) | agent-browser/OfficeCLI installation, activation and Skills |
+| [Plugin installation and runtime upgrades](plugin-runtime-upgrade-plan.zh-CN.md) | Installation checks, success-only account records, one background restore attempt and unified progress |
 | [X and Google Workspace](x-google-workspace-plugin-plan.zh-CN.md) | CLI/MCP integration and plugin authorization |
 | [Gemini API CLI](gemini-api-cli-plugin-plan.zh-CN.md) | API-key configuration, media tools and Agent integration |
 | [Web search and fetch](web-tools-parity-plan.zh-CN.md) | Provider boundaries, formatting and bounded output |

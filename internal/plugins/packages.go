@@ -27,6 +27,7 @@ type packageRequest struct {
 	Directory   string            `json:"directory"`
 	PNPM        string            `json:"pnpm,omitempty"`
 	Name        string            `json:"name,omitempty"`
+	Rebuild     bool              `json:"rebuild,omitempty"`
 	Builds      []string          `json:"builds,omitempty"`
 	Source      plugin.Source     `json:"source,omitempty"`
 	Credentials map[string]string `json:"credentials,omitempty"`
@@ -122,4 +123,17 @@ func (p Packages) List(ctx context.Context) ([]plugin.PackageInfo, error) {
 }
 func (p Packages) Remove(ctx context.Context, name string) error {
 	return p.call(ctx, packageRequest{Method: "remove", Name: name}, nil)
+}
+
+// Check verifies local package loading and the package's optional local dependency check.
+func (p Packages) Check(ctx context.Context, name string) (plugin.PackageInfo, error) {
+	var result plugin.PackageInfo
+	err := p.call(ctx, packageRequest{Method: "check", Name: name}, &result)
+	return result, err
+}
+
+func (p Packages) InstallFresh(ctx context.Context, name string, source plugin.Source, credentials map[string]string, builds ...string) (plugin.PackageInfo, error) {
+	var result plugin.PackageInfo
+	err := p.call(ctx, packageRequest{Method: "install", Name: name, Source: source, Credentials: credentials, Builds: builds, Rebuild: true}, &result)
+	return result, err
 }

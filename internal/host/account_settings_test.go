@@ -92,19 +92,19 @@ func TestNewAccountInitializationAndExistingVolumeGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer secrets.Close()
-	s, err := openAccountSettings(t.Context(), home, "alice", secrets, catalog.NewRemote(market.URL))
+	s, created, err := openAccountSettings(t.Context(), home, "alice", secrets, catalog.NewRemote(market.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Snapshot().Plugins.Packages) != 2 {
-		t.Fatal("New account did not select default plugins")
+	if !created || len(s.Snapshot().Plugins.Packages) != 0 {
+		t.Fatal("New account recorded plugins before installation")
 	}
 	main := s.Snapshot().MainSessionID
 	if err := s.Update(t.Context(), func(d *accountsettings.Data) error { d.Plugins = plugin.Settings{}.Clone(); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := openAccountSettings(t.Context(), home, "alice", secrets, catalog.NewRemote(market.URL))
-	if err != nil || reopened.Snapshot().MainSessionID != main || len(reopened.Snapshot().Plugins.Packages) != 0 {
+	reopened, created, err := openAccountSettings(t.Context(), home, "alice", secrets, catalog.NewRemote(market.URL))
+	if err != nil || created || reopened.Snapshot().MainSessionID != main || len(reopened.Snapshot().Plugins.Packages) != 0 {
 		t.Fatal("restart replaced main identity or restored removed defaults")
 	}
 	if err := os.Remove(filepath.Join(home, "storages", accountsettings.Filename)); err != nil {
@@ -116,7 +116,7 @@ func TestNewAccountInitializationAndExistingVolumeGuard(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "sessions", "existing.jsonl"), []byte("existing history"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openAccountSettings(t.Context(), home, "alice", secrets, catalog.NewRemote(market.URL)); err == nil {
+	if _, _, err := openAccountSettings(t.Context(), home, "alice", secrets, catalog.NewRemote(market.URL)); err == nil {
 		t.Fatal("existing volume was silently reinitialized")
 	}
 }

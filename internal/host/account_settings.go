@@ -22,11 +22,11 @@ import (
 	"go-bot/plugin"
 )
 
-func openAccountSettings(ctx context.Context, home, userID string, secrets *credentials.Store, market *catalog.Remote) (*accountsettings.Store, error) {
+func openAccountSettings(ctx context.Context, home, userID string, secrets *credentials.Store, market *catalog.Remote) (*accountsettings.Store, bool, error) {
 	path := filepath.Join(home, "storages", accountsettings.Filename)
 	store, err := accountsettings.Open(path, userID, secrets)
 	if !errors.Is(err, os.ErrNotExist) {
-		return store, err
+		return store, false, err
 	}
 	// A missing settings file on an existing data volume is not a new user.
 	for _, dir := range []string{"sessions", "spaces", "storages"} {
@@ -45,23 +45,14 @@ func openAccountSettings(ctx context.Context, home, userID string, secrets *cred
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if found {
-			return nil, errors.New("account settings missing on existing volume; migrate settings or restore backup")
+			return nil, false, errors.New("account settings missing on existing volume; migrate settings or restore backup")
 		}
 	}
-	entries, err := market.Entries(ctx, false)
-	if err != nil {
-		return nil, err
-	}
-	defaults := plugin.Settings{}.Clone()
-	for _, e := range catalog.Latest(entries) {
-		if e.DefaultEnabled {
-			defaults.Packages[e.Package] = plugin.PackageSelection{CatalogID: e.ID, Version: e.Version, Enabled: true}
-		}
-	}
-	return accountsettings.Create(path, accountsettings.New(userID, defaults), secrets)
+	store, err = accountsettings.Create(path, accountsettings.New(userID, plugin.Settings{}.Clone()), secrets)
+	return store, err == nil, err
 }
 
 type hostAccountHTTP struct {
