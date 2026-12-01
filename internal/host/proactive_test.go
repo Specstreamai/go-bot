@@ -112,8 +112,9 @@ func newBackgroundFixture(t *testing.T, root, main, endpoint string, prepareMain
 	build := func(id, cwd, preset string) (*hostruntime.NativeRuntime, error) {
 		return &hostruntime.NativeRuntime{
 			Factory: assembly.NativeFactory{Storage: executor.NativeFileStorage{Store: store(cwd), SessionID: id}, Builder: backgroundTestBuilder{root: root}, Model: models.base,
-				Presets:          presets,
-				ResolveTurnModel: func(context.Context) (agent.TurnModel, error) { return models.backgroundRoute(main) }, ResolveSelectedModel: models.selected,
+				PresetToolProviders: map[string]assembly.NativePresetToolProvider{"space": newSpaceToolProvider(nil, "")},
+				Presets:             presets,
+				ResolveTurnModel:    func(context.Context) (agent.TurnModel, error) { return models.backgroundRoute(main) }, ResolveSelectedModel: models.selected,
 				Provider: "test", ModelID: "test-model", SystemPrompt: assembly.DefaultCoreSystemPrompt, Schedule: native.Schedule, SessionSearch: history, Limits: agent.Limits{MaxSteps: 4, MaxToolCalls: 8, MaxModelCalls: 8}},
 			Identity: assembly.NativeRuntimeIdentity{UserID: "test", SessionID: id, Workspace: cwd, AgentPreset: preset}, HostOwnsSchedule: true,
 			UserMessageAccepted: func() {

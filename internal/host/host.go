@@ -39,6 +39,7 @@ import (
 	"go-bot/internal/modelsettings"
 	"go-bot/internal/plugins"
 	"go-bot/internal/proactive"
+	"go-bot/internal/spaces"
 	mcpconfig "go-bot/mcp"
 	"go-bot/plugin"
 	imageproviders "go-bot/providers/image"
@@ -100,6 +101,23 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 
 	if err := seedSkillCreator(dshHome, skills.UserAgentsHome); err != nil {
 		return fmt.Errorf("initialize skill-creator: %w", err)
+	}
+	spaceStore, err := spaces.Open(filepath.Join(dshHome, "spaces", "spaces.sqlite"), "/usr/share/go-bot/spaces/node_modules")
+	if err != nil {
+		return fmt.Errorf("open spaces: %w", err)
+	}
+	defer spaceStore.Close()
+	previewListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return fmt.Errorf("listen for Space browser preview: %w", err)
+	}
+	previewServer := &http.Server{Handler: spaceStore.AgentPreviewHandler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	defer previewServer.Close()
+	previewErr := make(chan error, 1)
+	go func() { previewErr <- previewServer.Serve(previewListener) }()
+	previewBase := "http://" + previewListener.Addr().String()
+	if err := seedSpaceBuilder(dshHome, skills.UserAgentsHome); err != nil {
+		return err
 	}
 	images := attachments.Store{API: attachments.LocalObjectAPI{Root: dshHome}}
 	files := attachments.FileStore{Root: dshHome}
@@ -291,10 +309,25 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 					}
 					return models.route(sid)
 				}, ResolveSelectedModel: models.selected,
+				BeforePublish: func(ctx context.Context, live *assembly.NativeLive) error {
+					ids, e := spaceStore.TerminalSessionActionRuns(ctx, sid)
+					if e != nil {
+						return e
+					}
+					for _, id := range ids {
+						if e = live.Agent.CancelQueuedMessage(ctx, id); e != nil && !errors.Is(e, agent.ErrQueuedMessageNotFound) {
+							return e
+						}
+					}
+					return nil
+				},
+				PresetToolProviders: map[string]assembly.NativePresetToolProvider{
+					"space": newSpaceToolProvider(spaceStore, previewBase),
+				},
 				ToolSource: extensions.Tools, PromptSource: extensions.AssemblePrompt, ToolInvocationSource: extensions.ToolInvocations,
 				ExtensionScope: func() assembly.NativeExtensionScope { return mcpManager.NewScope() },
 				Provider:       "unconfigured", ModelID: "unconfigured", SystemPrompt: assembly.DefaultCoreSystemPrompt,
-				Limits: agent.Limits{MaxSteps: 128, MaxToolCalls: 256, MaxModelCalls: 160, MaxParallelToolCalls: 4,
+				Limits: agent.Limits{MaxSteps: 256, MaxToolCalls: 512, MaxModelCalls: 320, MaxParallelToolCalls: 4,
 					ContextWindowTokens: config.ModelContextWindow, ReservedOutputTokens: 16 * 1024, ContextHeadroomTokens: 8 * 1024},
 				Schedule: native.Schedule, FileAttachments: files, Memory: accountMemory, SessionSearch: history,
 				MemoryChanged: func(ctx context.Context) {
@@ -440,6 +473,19 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	if err = native.Schedule.Start(runCtx); err != nil {
 		return err
 	}
+	spaceRunner := spaceExecutor(spaceStore, native)
+	spaceStore.Executor = spaceRunner
+	if err := spaceRunner.Recover(runCtx); err != nil {
+		return err
+	}
+	spaceDone := make(chan error, 1)
+	go func() { spaceDone <- spaceRunner.Run(runCtx) }()
+	defer func() {
+		cancel()
+		if e := <-spaceDone; e != nil {
+			slog.Error("space executor stopped", "error", e)
+		}
+	}()
 	base := httpapi.NewNativeHostHTTP(native, httpapi.NativeWorkerHTTPOptions{
 		HostFilesRoot: root,
 		ReadSchedules: scheduleStore.Load,
@@ -460,6 +506,7 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 			slog.Warn("restore saved plugins", "error", err)
 		}
 	}()
+	spaceHTTP := spaceStore.Handler()
 	pluginHTTP := extensions.Handler()
 	mcpHTTP := mcpManager.Handler()
 	mux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -495,6 +542,10 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 			w.WriteHeader(202)
 			cancel()
 		default:
+			if r.URL.Path == "/v1/spaces" || strings.HasPrefix(r.URL.Path, "/v1/spaces/") {
+				spaceHTTP.ServeHTTP(w, r)
+				return
+			}
 			if r.URL.Path == mcpconfig.InternalPath || strings.HasPrefix(r.URL.Path, mcpconfig.InternalPath+"/") {
 				mcpHTTP.ServeHTTP(w, r)
 				return
@@ -523,6 +574,7 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	select {
 	case <-runCtx.Done():
 	case runErr = <-serveErr:
+	case runErr = <-previewErr:
 	}
 	draining.Store(true)
 	cancel()

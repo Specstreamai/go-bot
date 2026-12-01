@@ -1,6 +1,10 @@
+import { MobileSpaceMedia, SpaceMediaViewer } from './src/spaceMedia'
 import { CompanionProvider, CompanionImage } from './src/Companion'
+import { SpaceCache } from '../frontend/src/spaces/cache'
+import { SpaceCacheContext } from '../frontend/src/spaces/cacheContext'
+import { mobileSpaceStorage } from './src/spaceStorage'
 import { languages, LocaleProvider, useLocale } from './src/locale'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, Animated, Easing, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, BackHandler } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 import { File, Paths } from 'expo-file-system'
@@ -8,6 +12,11 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { Languages, Link2, MessageCircle, UserRound } from 'lucide-react-native'
 import { Controller, normalizeProfile, type Profile } from './src/api'
 import { Chat } from './src/Chat'
+import { Spaces } from './src/Spaces'
+import { WorkspaceSidebar } from './src/WorkspaceSidebar'
+import { WorkspaceMenuButton } from './src/WorkspaceMenuButton'
+import { useWorkspaceDrawer } from './src/useWorkspaceDrawer'
+import { WorkspaceGestureBlockContext } from './src/WorkspaceGestures'
 import { LanguageSheet } from './src/LanguageSheet'
 import { Me, type LeaveGuard, type MePage, type Section } from './src/Me'
 import { TranscriptCache } from '../frontend/src/chat/transcriptCache'
@@ -121,12 +130,25 @@ function Main() {
 }
 
 function Workspace({ api, exitAccount }: { api: Controller; exitAccount: () => void }) {
-  const [transcriptCache] = useState(() => new TranscriptCache())
+  const [spaceCache] = useState(() => new SpaceCache((path, options) => api.request(path, options), mobileSpaceStorage(api.profile.server + '/' + api.profile.account), new MobileSpaceMedia(api)))
+  const [transcriptCache] = useState(() => new TranscriptCache((id, sid, seq, replay, time) => { void spaceCache.shown(id, sid, seq, replay, time).catch(() => {}) }))
   const { t } = useLocale()
+  if (spaceCache.media) spaceCache.media.translate = t
   const inset = useSafeAreaInsets()
   const { width } = useWindowDimensions()
   const reduced = useReducedMotion()
   const [tab, setTab] = useState<Tab>('chat')
+  const [spaceId, setSpaceId] = useState<string>()
+  const [gestureBlocks, setGestureBlocks] = useState(0)
+  const blockWorkspaceGestures = useCallback((change: number) => setGestureBlocks(value => Math.max(0, value + change)), [])
+  const sidebarWidth = Math.max(250, Math.min(width * .8, 370))
+  const { visible: navigationVisible, isOpen: navigationOpen, motion: navigationMotion, open: openNavigation, close: closeNavigation, panHandlers } = useWorkspaceDrawer(sidebarWidth, tab === 'chat' && gestureBlocks === 0, reduced, !spaceId)
+  useEffect(() => {
+    if (!navigationVisible) return
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => { closeNavigation(); return true })
+    return () => listener.remove()
+  }, [navigationVisible, reduced])
+
   const [mePage, setMePage] = useState<MePage>('tasks')
   const [returnToChat, setReturnToChat] = useState(false)
   const leaveGuard = useRef<LeaveGuard | undefined>(undefined)
@@ -198,25 +220,45 @@ function Workspace({ api, exitAccount }: { api: Controller; exitAccount: () => v
   function openPlugins() { activate('me'); setMePage('plugins'); setReturnToChat(true) }
   const bottomInset = keyboard ? Math.max(inset.bottom, 8) : Math.max(inset.bottom, 12) + 74
 
-  return <KeyboardAvoidingView style={styles.app} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <View style={styles.pages}>
+  return <WorkspaceGestureBlockContext.Provider value={blockWorkspaceGestures}><SpaceCacheContext.Provider value={spaceCache}><KeyboardAvoidingView {...panHandlers} style={[styles.app, { overflow: 'hidden', backgroundColor: '#fafafa' }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <Animated.View collapsable={false} pointerEvents={navigationOpen ? 'auto' : 'none'} accessibilityElementsHidden={!navigationVisible} importantForAccessibility={navigationVisible ? 'auto' : 'no-hide-descendants'} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: sidebarWidth, opacity: navigationMotion, transform: [{ translateX: navigationMotion.interpolate({ inputRange: [0, 1], outputRange: [-16, 0] }) }] }}>
+      <WorkspaceSidebar api={api} cache={transcriptCache} active={navigationOpen} selectedChat={session} selectedSpace={spaceId} topInset={inset.top} bottomInset={inset.bottom}
+        close={closeNavigation} onChat={id => { setSpaceId(undefined); setSession(id) }} onSpace={id => { setSpaceId(id); void spaceCache.refresh(id).catch(() => {}) }} onModelSettings={openModelSettings} />
+    </Animated.View>
+    <Animated.View style={{ flex: 1, backgroundColor: '#fff', borderTopLeftRadius: navigationVisible ? 24 : 0, borderBottomLeftRadius: navigationVisible ? 24 : 0,
+      shadowColor: '#000', shadowOpacity: navigationVisible ? .09 : 0, shadowRadius: 24, shadowOffset: { width: -8, height: 0 }, elevation: navigationVisible ? 12 : 0,
+      transform: [{ translateX: Animated.multiply(navigationMotion, sidebarWidth) }] }}>
+    <View style={{ flex: 1, borderTopLeftRadius: navigationVisible ? 24 : 0, borderBottomLeftRadius: navigationVisible ? 24 : 0, overflow: 'hidden' }}>
+    <View collapsable={false} style={styles.pages} accessibilityElementsHidden={navigationVisible} importantForAccessibility={navigationVisible ? 'no-hide-descendants' : 'auto'}>
     <Animated.View style={{ flex: 1, flexDirection: 'row', width: width * 2, transform: [{ translateX: Animated.multiply(pagePosition, -width) }] }}>
-      <View style={{ width, flexShrink: 0 }} pointerEvents={tab === 'chat' ? 'auto' : 'none'} accessibilityElementsHidden={tab !== 'chat'} importantForAccessibility={tab === 'chat' ? 'auto' : 'no-hide-descendants'}><Chat api={api} cache={transcriptCache} id={session ?? ''} active={tab === 'chat'} bottomInset={bottomInset} openPlugins={openPlugins}
+      <View style={{ width, flexShrink: 0 }} pointerEvents={tab === 'chat' ? 'auto' : 'none'} accessibilityElementsHidden={tab !== 'chat'} importantForAccessibility={tab === 'chat' ? 'auto' : 'no-hide-descendants'}><View style={{ flex: 1, display: spaceId ? 'none' : 'flex' }}><Chat onOpenSpace={setSpaceId} api={api} cache={transcriptCache} id={session ?? ''} active={tab === 'chat' && !spaceId && !navigationVisible} bottomInset={bottomInset} openPlugins={openPlugins}
         preparation={preparation} retryPreparation={() => void prepare()} resolving={session === undefined} lookupError={lookupError} retryLookup={() => setLookupAttempt(value => value + 1)}
         selectSession={setSession} onUnavailable={unavailable} openModelSettings={openModelSettings} /></View>
+        {spaceId && <Spaces api={api} active={tab === 'chat'} selectedId={spaceId} sidebar bottomInset={bottomInset}
+          onExit={() => setSpaceId(undefined)} openChat={id => { setSpaceId(undefined); setSession(id) }} />}
+      </View>
       <View style={{ width, flexShrink: 0 }} pointerEvents={tab === 'me' ? 'auto' : 'none'} accessibilityElementsHidden={tab !== 'me'} importantForAccessibility={tab === 'me' ? 'auto' : 'no-hide-descendants'}><Me api={api} cache={transcriptCache} active={tab === 'me'} page={mePage} onPageChange={setMePage}
         section={section} open={setSection} close={() => setSection(null)} exitAccount={exitAccount} bottomInset={bottomInset} leaveGuard={leaveGuard} backToChat={() => activate('chat')}
-        openChat={id => { setSession(id); activate('chat'); setReturnToChat(false) }} returnToChat={returnToChat ? () => { activate('chat'); setReturnToChat(false) } : undefined} /></View>
+        openChat={id => { setSpaceId(undefined); setSession(id); activate('chat'); setReturnToChat(false) }} returnToChat={returnToChat ? () => { activate('chat'); setReturnToChat(false) } : undefined} /></View>
     </Animated.View>
     </View>
-    {!keyboard && <View accessibilityRole="tablist" style={[styles.navDock, { bottom: Math.max(inset.bottom, 12), width: barWidth }]}>
+    {!keyboard && <View accessibilityRole="tablist" accessibilityElementsHidden={navigationVisible} importantForAccessibility={navigationVisible ? 'no-hide-descendants' : 'auto'} style={[styles.navDock, { bottom: Math.max(inset.bottom, 12), width: barWidth }]}>
       <Animated.View pointerEvents="none" style={[styles.pill, { width: 44, left: 6 + (itemWidth - 44) / 2, transform: [{ translateX: Animated.multiply(pagePosition, itemWidth) }] }]} />
       {tabs.map(({ id, label, Icon }) => <Pressable accessibilityRole="tab" accessibilityLabel={t(label)} accessibilityState={{ selected: tab === id }} key={id}
         onPress={() => { if (id === 'me') setReturnToChat(false); activate(id) }} style={({ pressed }) => [styles.tab, pressed && s.pressed]}>
         <Icon size={24} color={ink} strokeWidth={2} />
       </Pressable>)}
     </View>}
-  </KeyboardAvoidingView>
+    {navigationVisible && <View style={StyleSheet.absoluteFill}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#fff', opacity: navigationMotion.interpolate({ inputRange: [0, 1], outputRange: [0, .62] }) }]} />
+      <Pressable accessibilityRole="button" accessibilityLabel={t('收起会话列表')} onPress={() => closeNavigation()} style={StyleSheet.absoluteFill} />
+    </View>}
+    {tab === 'chat' && <View style={{ position: 'absolute', left: 16, top: inset.top + 10 }}>
+      <WorkspaceMenuButton expanded={navigationOpen} onPress={() => navigationOpen ? closeNavigation() : openNavigation()} />
+    </View>}
+    </View>
+    </Animated.View>
+  </KeyboardAvoidingView><SpaceMediaViewer media={spaceCache.media as MobileSpaceMedia} /></SpaceCacheContext.Provider></WorkspaceGestureBlockContext.Provider>
 }
 
 const styles = StyleSheet.create({

@@ -17,7 +17,51 @@ import (
 	"go-bot/harness/attachments"
 	"go-bot/harness/session"
 	"go-bot/internal/hostruntime"
+	"go-bot/thirdparty/llm"
 )
+
+func TestChatTurnEndExposesOnlyBillingCategory(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, code string
+		status           int
+		billing          bool
+	}{
+		{"billing", "error", string(llm.ModelErrorBillingOrQuotaExhausted), 429, true},
+		{"payment required", "error", "AI_UNKNOWN", 402, true},
+		{"rate limit", "error", "RATE_LIMIT", 429, false},
+		{"permission", "error", "AI_PERMISSION_DENIED", 403, false},
+		{"unknown", "error", "unrecognized", 0, false},
+		{"interrupted", "interrupted", "", 0, false},
+		{"completed", "completed", "", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, _ := json.Marshal(map[string]any{"turn": 7, "reason": map[string]any{"kind": tc.kind, "error": map[string]any{
+				"code": tc.code, "status": tc.status, "message": "private diagnostic", "requestId": "private request",
+			}}})
+			event, ok := publicChatEvent(sessionformat.Event{Seq: 9, Type: "turn/end", Time: 123, Data: raw})
+			if !ok || event.Seq != 9 || event.Time != 123 {
+				t.Fatalf("missing projected event: %+v", event)
+			}
+			var row struct {
+				Turn   int
+				Reason map[string]json.RawMessage
+			}
+			if err := json.Unmarshal(event.Data, &row); err != nil || row.Turn != 7 || string(row.Reason["kind"]) != `"`+tc.kind+`"` {
+				t.Fatalf("turn end changed: %s (%v)", event.Data, err)
+			}
+			if tc.billing {
+				if string(row.Reason["error"]) != `{"code":"AI_BILLING_OR_QUOTA_EXHAUSTED"}` {
+					t.Fatalf("billing category lost: %s", event.Data)
+				}
+			} else if _, exists := row.Reason["error"]; exists {
+				t.Fatalf("other errors must keep the generic projection: %s", event.Data)
+			}
+			if strings.Contains(string(event.Data), "private") || strings.Contains(string(event.Data), "status") {
+				t.Fatalf("private diagnostic exposed: %s", event.Data)
+			}
+		})
+	}
+}
 
 func TestChatToolImagesInStreamAndHistory(t *testing.T) {
 	store := attachments.Store{API: &nativeImageObjects{}}
@@ -89,5 +133,30 @@ func TestChatToolImagesInStreamAndHistory(t *testing.T) {
 	if imageResponse.Code != http.StatusOK || imageResponse.Header().Get("Content-Type") != ref.MIMEType ||
 		!bytes.Equal(imageResponse.Body.Bytes(), original) {
 		t.Fatalf("attachment response: status %d, content type %s", imageResponse.Code, imageResponse.Header().Get("Content-Type"))
+	}
+}
+
+func TestChatSpacePreviewUsesDurableToolMetadata(t *testing.T) {
+	id := uuid.NewString()
+	for _, failed := range []bool{false, true} {
+		raw, _ := json.Marshal(map[string]any{"turn": 1, "message": map[string]any{"id": "result", "toolCallId": "show", "isError": failed, "content": []map[string]string{{"type": "text", "text": "private tool text"}}}, "meta": map[string]any{"space": map[string]string{"id": id}, "private": "not public"}})
+		event, ok := publicChatEvent(sessionformat.Event{Seq: 3, Type: "tool/result", Data: raw})
+		if !ok {
+			t.Fatal("tool result missing")
+		}
+		if bytes.Contains(event.Data, []byte(`"space"`)) == failed {
+			t.Fatalf("unexpected card: %s", event.Data)
+		}
+		if bytes.Contains(event.Data, []byte("private")) {
+			t.Fatal("private metadata or text exposed")
+		}
+		if !failed && !bytes.Contains(event.Data, []byte(id)) {
+			t.Fatal("card identifiers lost")
+		}
+		// Replay/history uses the same projection as live events.
+		page, err := makeChatTranscript([]sessionformat.Event{{Seq: 3, Type: "tool/result", Data: raw}}, nil, 20)
+		if err != nil || len(page.Events) != 1 || !bytes.Equal(page.Events[0].Data, event.Data) {
+			t.Fatal("history differs from stream", err)
+		}
 	}
 }

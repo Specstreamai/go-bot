@@ -122,3 +122,9 @@ func orientImage(source image.Image, orientation int) image.Image {
 	}
 	return result
 }
+
+// ApplyImageOrientation uses the encoded image metadata to display decoded
+// pixels consistently with browsers, including rotated phone photographs.
+func ApplyImageOrientation(source image.Image, encoded []byte, mediaType string) image.Image {
+	return orientImage(source, imageOrientation(encoded, mediaType))
+}

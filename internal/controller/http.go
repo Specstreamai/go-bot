@@ -88,7 +88,7 @@ func (m *Manager) HandlerWithWeb(web WebOptions) http.Handler {
 			return
 		}
 		isHost := r.URL.Path == "/v1/host" || strings.HasPrefix(r.URL.Path, "/v1/host/") || strings.HasPrefix(r.URL.Path, "/v1/hosts/")
-		isSession := r.URL.Path == "/v1/capabilities" || r.URL.Path == "/v1/sessions" || strings.HasPrefix(r.URL.Path, "/v1/sessions/")
+		isSession := r.URL.Path == "/v1/spaces" || strings.HasPrefix(r.URL.Path, "/v1/spaces/") || r.URL.Path == "/v1/capabilities" || r.URL.Path == "/v1/sessions" || strings.HasPrefix(r.URL.Path, "/v1/sessions/")
 		isPlugins := r.URL.Path == plugin.SettingsPath || strings.HasPrefix(r.URL.Path, plugin.SettingsPath+"/")
 		isSettings := isPlugins || r.URL.Path == settingsPath || strings.HasPrefix(r.URL.Path, settingsPath+"/") || r.URL.Path == webSearchSettingsPath || r.URL.Path == imageSettingsPath || r.URL.Path == proactive.SettingsPath
 		if !isHost && !isSession && !isSettings && r.URL.Path != "/v1/clients" {
@@ -98,7 +98,7 @@ func (m *Manager) HandlerWithWeb(web WebOptions) http.Handler {
 		id := r.Header.Get(UserHeader)
 		// Native media elements cannot set X-User-ID. Keep query routing
 		// confined to inline session-file reads; it is not an API-wide login.
-		if isInlineSessionFile(r) {
+		if isInlineSessionFile(r) || isInlineSpaceFile(r) {
 			queryID := r.URL.Query().Get("userId")
 			if id != "" && queryID != "" && id != queryID {
 				httpError(w, http.StatusBadRequest, "conflicting user identifiers")
@@ -338,4 +338,13 @@ func isInlineSessionFile(r *http.Request) bool {
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	return len(parts) == 5 && parts[0] == "v1" && parts[1] == "sessions" && uuid.Validate(parts[2]) == nil && parts[3] == "files" && parts[4] == "content"
+}
+
+// Account routing for media elements and portable backup downloads only.
+func isInlineSpaceFile(r *http.Request) bool {
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || r.URL.Query().Get("inline") != "1" {
+		return false
+	}
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	return len(parts) == 6 && parts[0] == "v1" && parts[1] == "spaces" && uuid.Validate(parts[2]) == nil && uuid.Validate(parts[4]) == nil && ((parts[3] == "assets" && parts[5] == "content") || (parts[3] == "backups" && parts[5] == "export"))
 }

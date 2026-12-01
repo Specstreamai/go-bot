@@ -1,11 +1,14 @@
 import { companionChinese } from '../companions/messages.ts'
 import { modelOAuthChinese } from '../settings/modelOAuthMessages.ts'
+import { spaceChinese } from '../spaces/messages.ts'
 import { videoChinese } from '../chat/video.ts'
 import { extensionChinese } from '../extensions/messages.ts'
 import { proactiveChinese } from '../settings/proactiveState.ts'
 
 export const chinese: Readonly<Record<string, string>> = {
   ...companionChinese,
+  ...spaceChinese,
+  'Close sidebar': '收起会话列表', 'Could not load spaces. Tap to retry.': '无法读取空间，点击重试',
   'Resize chat sidebar': '调整会话栏宽度',
   'Rename chat': '重命名会话', 'Chat title': '会话标题', 'Could not rename chat. Try again.': '无法重命名会话，请重试。',
   'Copy table': '复制表格', 'Copy code': '复制代码', 'Copied': '已复制', 'Copy failed. Try again.': '复制失败，重试', 'Code': '代码',

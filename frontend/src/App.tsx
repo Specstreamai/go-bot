@@ -1,9 +1,14 @@
+import { BrowserSpaceMedia } from './spaces/browserMedia'
 import { CompanionPicker } from './companions/Companion'
+import { SpaceCache } from './spaces/cache'
+import { browserSpaceStorage } from './spaces/browserStorage'
+import { SpaceCacheContext } from './spaces/cacheContext'
+import { Spaces } from './spaces/Spaces'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LanguagePicker, useLocale } from './locale'
 import { ArrowLeft, FolderOpen, Globe, Image, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { Proactive } from './settings/Proactive'
-import { APIError, archiveSession, renameSession, createSession, listSessions, openAccount, readHostStream, stopHost, type ProviderPage, type SessionRow } from './api/controller'
+import { request, APIError, archiveSession, renameSession, createSession, listSessions, openAccount, readHostStream, stopHost, type ProviderPage, type SessionRow } from './api/controller'
 import { AccountEntry } from './AccountEntry'
 import { Chat } from './chat/Chat'
 import { TranscriptCache } from './chat/transcriptCache'
@@ -22,7 +27,7 @@ import { ThemeToggle } from './layout/Theme'
 import { WorkspaceHeader } from './layout/WorkspaceHeader'
 import { Tasks } from './tasks/Tasks'
 
-type SettingsPage = 'models' | ProviderPage | 'plugins' | 'proactive' | 'tasks' | 'companion'
+type SettingsPage = 'models' | ProviderPage | 'plugins' | 'proactive' | 'tasks' | 'spaces' | 'companion'
 
 function currentSettings(): SettingsPage | undefined {
   if (window.location.pathname === '/settings/models') return 'models'
@@ -32,6 +37,7 @@ function currentSettings(): SettingsPage | undefined {
   if (window.location.pathname === '/settings/image-generation') return imageGenerationSettingsEnabled ? 'image-generation' : 'models'
   if (window.location.pathname === '/plugins') return 'plugins'
   if (window.location.pathname === '/tasks') return 'tasks'
+  if (/^\/spaces(?:\/[\da-f-]{36})?$/.test(window.location.pathname)) return 'spaces'
 }
 
 function settingsNavigationAllowed(resume: () => void) {
@@ -58,13 +64,24 @@ export function App() {
 
 function AccountChat({ userId, onExit }: { userId: string; onExit: () => void }) {
   const { t, language } = useLocale()
-  const [transcriptCache] = useState(() => new TranscriptCache())
+ const spaceRequest = useCallback(<T,>(path: string, options?: RequestInit) => request<T>(path, options, userId), [userId])
+  const [spaceCache] = useState(() => new SpaceCache(spaceRequest, browserSpaceStorage(window.location.origin + '/' + userId), new BrowserSpaceMedia(window.location.origin + '/' + userId, userId, spaceRequest)))
+  if (spaceCache.media) spaceCache.media.translate = t
+  const [transcriptCache] = useState(() => new TranscriptCache((id, sid, seq, replay, time) => { void spaceCache.shown(id, sid, seq, replay, time).catch(() => {}) }))
   const [, updateSummaries] = useState(0)
   const [settingsPage, setSettingsPage] = useState(currentSettings)
+ const [spaceId,setSpaceId] = useState(() => /^\/spaces\/([\da-f-]{36})$/.exec(window.location.pathname)?.[1])
   const [selectedPlugin, setSelectedPlugin] = useState<string>()
   const settingsOpen = settingsPage !== undefined
   const [settingsVersion, setSettingsVersion] = useState(0)
   const [hostReady, setHostReady] = useState(false)
+  const openingSpace = useRef(spaceId)
+  useEffect(() => {
+    if (hostReady && openingSpace.current) {
+      void spaceCache.refresh(openingSpace.current).catch(() => {})
+      openingSpace.current = undefined
+    }
+  }, [hostReady, spaceCache])
   const [mainSessionId, setMainSessionId] = useState('')
   const [preparingPlugins, setPreparingPlugins] = useState(false)
   const [prepareError, setPrepareError] = useState(false)
@@ -193,7 +210,8 @@ function AccountChat({ userId, onExit }: { userId: string; onExit: () => void })
   useEffect(() => {
     if (hostReady) void refresh()
     function pop() {
-      const settings = currentSettings()
+      setSpaceId(/^\/spaces\/([\da-f-]{36})$/.exec(window.location.pathname)?.[1])
+ const settings = currentSettings()
       setSettingsPage(settings)
       if (settings) { setDrawerOpen(false); return }
       setSettingsVersion(value => value + 1)
@@ -301,7 +319,19 @@ function AccountChat({ userId, onExit }: { userId: string; onExit: () => void })
     if (settingsPage !== 'tasks' && settingsNavigationAllowed(complete)) complete()
   }
 
-  function toggleChats() {
+  function showSpaces(id?: string, refresh = true) {
+    const complete = () => {
+      const path = '/spaces' + (id ? '/' + id : '')
+      if (window.location.pathname !== path) window.history.pushState({ returnTo: window.location.pathname }, '', path)
+      setSpaceId(id)
+      setSettingsPage('spaces')
+      setDrawerOpen(false)
+      if (id && refresh) void spaceCache.refresh(id).catch(() => {})
+    }
+    if (settingsNavigationAllowed(complete)) complete()
+  }
+
+ function toggleChats() {
     if (settingsOpen) choose(selected || mainSessionId, true)
     else setDrawerOpen(value => !value)
   }
@@ -399,11 +429,12 @@ function AccountChat({ userId, onExit }: { userId: string; onExit: () => void })
   }
 
   const headerActions = <><button type="button" className="icon-button header-files" aria-label={t('File system')} title={t('File system')} disabled={!hostReady} aria-expanded={filesOpen} onClick={toggleFiles}><FolderOpen size={18} /></button><ThemeToggle /><LanguagePicker /></>
-  const section = settingsPage === 'tasks' ? 'tasks' : settingsPage === 'plugins' ? 'plugins' : settingsPage ? 'settings' : 'chats'
+  const section = settingsPage === 'spaces' ? 'spaces' : settingsPage === 'tasks' ? 'tasks' : settingsPage === 'plugins' ? 'plugins' : settingsPage ? 'settings' : 'chats'
   return (
-    <div className={'app' + (filesOpen ? ' app-files-open' : '') + (drawerOpen ? ' app-sidebar-open' : '')}>
+    <SpaceCacheContext.Provider value={spaceCache}>
+    <div className={'app' + (filesOpen ? ' app-files-open' : '') + (drawerOpen ? ' app-sidebar-open' : '') + (settingsPage === 'spaces' ? ' app-spaces' : '')}>
       <NavigationRail userId={userId} section={section} chatsOpen={drawerOpen} filesOpen={filesOpen} ready={hostReady} stopping={stoppingHost} error={stopHostError}
-        onChats={toggleChats} onTasks={showTasks} onPlugins={showPlugins} onFiles={toggleFiles} onSettings={showSettings} onStop={() => void exitHost()} />
+        onChats={toggleChats} onTasks={showTasks} onSpaces={() => showSpaces()} onPlugins={showPlugins} onFiles={toggleFiles} onSettings={showSettings} onStop={() => void exitHost()} />
       <div className="sidebar-slot">
       <Sidebar cache={transcriptCache} rows={[...(mainSessionId ? [{ sessionId: mainSessionId, title: 'Go Bot', createdAt: '', isMain: true }] : []), ...rows.filter(row => row.sessionId !== mainSessionId)]} selected={selected} hasMore={Boolean(cursor)} isLoading={loading} creating={creating || !hostReady}
         filesOverlay={filesOverlay}
@@ -415,8 +446,8 @@ function AccountChat({ userId, onExit }: { userId: string; onExit: () => void })
         onRetry={() => { setError(''); if (hostReady) void refresh(); else setHostAttempt(attempt => attempt + 1) }} />
       </div>
       {settingsPage && <main className={'model-settings' + (settingsPage === 'tasks' ? ' tasks-workspace' : '')} inert={(drawerOpen && small) || filesOverlay}>
-        <WorkspaceHeader title={settingsPage === 'tasks' ? 'Tasks' : settingsPage === 'plugins' ? 'Plugin market' : 'Settings'} actions={headerActions} />
-        {settingsPage === 'tasks' ? <Tasks userId={userId} cache={transcriptCache} onChat={id => choose(id)} /> : <div className={settingsPage === 'plugins' ? 'model-settings-panel plugin-settings-panel page-enter' : 'model-settings-panel page-enter'}>
+        {settingsPage !== 'spaces' && <WorkspaceHeader title={ settingsPage === 'tasks' ? 'Tasks' : settingsPage === 'plugins' ? 'Plugin market' : 'Settings'} actions={headerActions} />}
+        {settingsPage === 'spaces' ? <Spaces headerActions={headerActions} onCreate={() => choose(mainSessionId)} selectedId={spaceId} onSelect={showSpaces} request={spaceRequest} onChat={id => choose(id)} t={t} /> : settingsPage === 'tasks' ? <Tasks userId={userId} cache={transcriptCache} onChat={id => choose(id)} /> : <div className={settingsPage === 'plugins' ? 'model-settings-panel plugin-settings-panel page-enter' : 'model-settings-panel page-enter'}>
           <header className="settings-header">
             <div className="settings-header-actions">
               <button type="button" className="settings-back" onClick={closeSettings}><ArrowLeft size={17} /> {t(settingsPage === 'plugins' && selectedPlugin ? 'Plugin market' : 'Back to chats')}</button>
@@ -449,9 +480,9 @@ function AccountChat({ userId, onExit }: { userId: string; onExit: () => void })
         <button className="text-button" onClick={showPlugins}>{t('View plugins')}</button>
       </div>}
       {modelRequired && <ModelRequiredDialog onClose={() => setModelRequired(false)} onSettings={() => { setModelRequired(false); showSettings() }} />}
-      {hostReady && <Chat hidden={settingsOpen} userId={userId} cache={transcriptCache} settingsVersion={settingsVersion} onSettings={showSettings} onPlugins={showPlugins} isMain={selected === mainSessionId} drawerOpen={drawerOpen && small} filesOverlay={filesOverlay} headerActions={headerActions} key={selected ?? 'welcome'} id={selected}
+      {hostReady && <Chat onOpenSpace={id => showSpaces(id, false)} hidden={settingsOpen} userId={userId} cache={transcriptCache} settingsVersion={settingsVersion} onSettings={showSettings} onPlugins={showPlugins} isMain={selected === mainSessionId} drawerOpen={drawerOpen && small} filesOverlay={filesOverlay} headerActions={headerActions} key={selected ?? 'welcome'} id={selected}
         onOpenMenu={toggleChats} onAccepted={markTitle} onUnavailable={unavailable} onTitleRefresh={() => { void refresh() }} />}
       {hostReady && <HostFiles userId={userId} open={filesOpen} overlay={filesOverlay} onClose={closeFiles} />}
-    </div>
+    </div></SpaceCacheContext.Provider>
   )
 }

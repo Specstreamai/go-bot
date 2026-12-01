@@ -22,6 +22,9 @@ func TestControllerServesWebRoutesAndLeavesAPIRoutesDistinct(t *testing.T) {
 	}{
 		{"/", "GET", "text/html", "no-cache", 200},
 		{"/plugins", "GET", "text/html", "no-cache", 200},
+		{"/spaces", "GET", "text/html", "no-cache", 200},
+		{"/spaces/6c265cac-35e2-471a-80e1-45e066a909be", "GET", "text/html", "no-cache", 200},
+		{"/spaces/not-an-id", "GET", "text/plain", "", 404},
 		{"/settings/proactive", "GET", "text/html", "no-cache", 200},
 		{"/settings/proactive", "HEAD", "text/html", "no-cache", 200},
 		{"/plugins/not-a-page", "GET", "text/plain", "", 404},
@@ -37,7 +40,7 @@ func TestControllerServesWebRoutesAndLeavesAPIRoutesDistinct(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(tc.method, "http://127.0.0.1:8080"+tc.path, nil)
 		handler.ServeHTTP(w, r)
-		if tc.mime == "text/html" && !slices.Contains(strings.Split(w.Header().Get("Content-Security-Policy"), "; "), "img-src 'self' blob:") {
+		if tc.mime == "text/html" && !slices.Contains(strings.Split(w.Header().Get("Content-Security-Policy"), "; "), "img-src 'self' blob: data:") {
 			t.Errorf("%s %s: policy blocks chat image blob URLs", tc.method, tc.path)
 		}
 		if w.Code != tc.status || !strings.Contains(w.Header().Get("Content-Type"), tc.mime) ||

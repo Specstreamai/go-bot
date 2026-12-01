@@ -335,5 +335,7 @@
   "后台任务": "Background task",
   "回复已中断。": "The reply was interrupted.",
   "助手未能完成回复。": "The agent could not finish its reply.",
-  "保存": "Save"
+  "保存": "Save",
+  "收起会话列表": "Close sidebar",
+  "无法读取空间，点击重试": "Could not load spaces. Tap to retry."
 }

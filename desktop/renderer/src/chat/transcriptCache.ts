@@ -21,6 +21,9 @@ export class TranscriptCache {
   private readonly loading = new Map<string, BufferedEvent[]>()
   private readonly listeners = new Map<string, Set<() => void>>()
   private readonly unavailable = new Set<string>()
+  private streamReady = new Set<string>()
+  private onSpaceShown?: (id: string, sessionId: string, seq: number, replay: boolean, time?: number) => void
+  constructor(onSpaceShown?: (id: string, sessionId: string, seq: number, replay: boolean, time?: number) => void) { this.onSpaceShown = onSpaceShown }
   connecting = true
 
   get(id: string) { return this.chats.get(id) }
@@ -35,6 +38,7 @@ export class TranscriptCache {
   }
   private notify(key: string) { this.listeners.get(key)?.forEach(listener => listener()) }
   connection(connecting: boolean) {
+    if (connecting) this.streamReady.clear()
     if (this.connecting !== connecting) { this.connecting = connecting; this.notify('@connection') }
   }
   keep(id: string, entry: CachedTranscript) {
@@ -81,6 +85,13 @@ export class TranscriptCache {
     }
     if (type === 'session.unavailable') {
       this.delete(id); this.unavailable.add(id); this.notify(id); this.notify('@sessions'); return
+    }
+    if (type === 'session.cursor') this.streamReady.add(id)
+    if (type === 'session') {
+      const event = data as SessionEvent
+      const result = event.data as { status?: string; space?: { id: string } }
+      const cursor = this.chats.get(id)?.cursor ?? -1
+      if (event.seq > cursor && event.type === 'tool/result' && result.status === 'succeeded' && result.space?.id) this.onSpaceShown?.(result.space.id, id, event.seq, !this.streamReady.has(id), event.time)
     }
     this.loading.get(id)?.push({ type, data })
     const entry = this.chats.get(id)

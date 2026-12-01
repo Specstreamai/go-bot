@@ -36,3 +36,6 @@ docs/*
 frontend/dist
 
 mobile
+
+desktop/out
+desktop/dist
