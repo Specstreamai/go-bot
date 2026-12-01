@@ -47,7 +47,7 @@ Go Bot 会记住与你交流的背景，持续关注你关心的事，并主动�
 从会话或侧边栏打开后，就能直接操作并保存数据。需求变了，继续告诉 Go Bot 想怎么改：
 调整布局、增减内容，或加入新的功能，让空间随着你的生活一起变化。
 
-[![观看家庭空间演示](docs/showcase/mobile/spaces-family-life-en.jpg)](docs/showcase/mobile/spaces-family-life-en.mp4)
+https://github.com/user-attachments/assets/58b53c44-06d1-42b9-8b1e-a351f4d228ba
 
 [观看演示视频](docs/showcase/mobile/spaces-family-life-en.mp4) · 从一句需求，到可以实际使用的家庭空间。
 

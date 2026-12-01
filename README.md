@@ -56,7 +56,7 @@ something entirely your own. Open it from the conversation or sidebar, use it di
 and keep your updates saved. When your needs change, tell Go Bot what to adjust:
 the layout, the content, or the features. Your Space grows with you.
 
-[![Watch the Family Life Space demo](docs/showcase/mobile/spaces-family-life-en.jpg)](docs/showcase/mobile/spaces-family-life-en.mp4)
+https://github.com/user-attachments/assets/58b53c44-06d1-42b9-8b1e-a351f4d228ba
 
 [Watch the demo](docs/showcase/mobile/spaces-family-life-en.mp4) · From a conversation to a working Family Life Space.
 
