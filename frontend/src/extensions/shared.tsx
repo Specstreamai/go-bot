@@ -35,8 +35,8 @@ export function useManagedView<T>(user: string, load: (user: string, signal?: Ab
   useEffect(() => {
     const request = new AbortController()
     setLoading(true)
-    const requestedRefresh = force.current; force.current = false
-    void load(user, request.signal, requestedRefresh).then(value => { if (!request.signal.aborted) { setView(value); if (operations.snapshot().error === 'Could not load extensions. Try again.') operations.setError('') } }, () => {
+    const requestedRefresh = force.current
+    void load(user, request.signal, requestedRefresh).then(value => { if (!request.signal.aborted) { if (requestedRefresh) force.current = false; setView(value); if (operations.snapshot().error === 'Could not load extensions. Try again.') operations.setError('') } }, () => {
       if (!request.signal.aborted) operations.setError('Could not load extensions. Try again.')
     }).finally(() => { if (!request.signal.aborted) setLoading(false) })
     return () => request.abort()

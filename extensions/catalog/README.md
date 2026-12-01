@@ -4,7 +4,19 @@ The Controller reads the public [plugin repository](https://github.com/xyc999-ai
 
 Each package owns its `plugin.json` display metadata. The release workflow prepares original upstream Skills, runs `npm pack`, publishes complete versioned GitHub Release assets, and only then appends the generated metadata to the catalog. Keep historical entries: an installed selection resolves its exact package and version, while the market shows the newest reviewed version as an explicit update.
 
-The Controller caches public metadata for five minutes with ETag revalidation. The market refresh button forces a recheck. A failed refresh retains the last valid snapshot; a first failed fetch is reported as an error. No public catalog is stored in Redis or a local state file. The deployment-only `controller --plugin-catalog URL` flag supports development catalogs.
+The Controller is the only process that fetches `catalog.json`. It caches public metadata in memory for five minutes with ETag revalidation. Expiry is checked on the next request; there is no background refresh timer. The deployment-only `controller --plugin-catalog URL` flag selects the upstream index.
+
+Before forwarding a market request, the Controller delivers its reviewed snapshot to that account's authenticated Host control API. The Host retains this transient snapshot without a separate TTL or upstream URL, and combines it with account-owned installation/runtime state. Hosts still download the selected package archives and install third-party dependencies themselves. Catalog delivery does not write account settings, install plugins or change enabled preferences.
+
+The market refresh button forces Controller revalidation, delivers the resulting directory to the Host, and replaces the client's displayed view. Explicit refresh and install/update requests fail clearly if current metadata cannot be fetched; they never report a stale snapshot as newly refreshed. Ordinary reads can use Controller's last valid snapshot during an upstream outage. Icons and tutorials resolve from the same Controller cache. Restarting a Host waits for Controller catalog delivery before restoring plugins; a catalog outage does not prevent ordinary account chat from starting. Upgrade Controller and Host together for this control protocol.
+
+Clients retain the last rendered view in component memory, without a catalog TTL or disk copy. Opening the mobile market, returning the app to the foreground, and plugin-state events request a view again; clicking refresh explicitly bypasses the Controller metadata TTL. There is no release notification/push from GitHub. No public catalog is stored in Redis or an account state file.
+
+## Historical releases
+
+`catalog.json` is a release index, not just a list of current plugin IDs. Multiple entries for one `pluginId` are expected when their versions differ. Every `(pluginId, version)` must be unique, and published entries are immutable. The market uses semantic version ordering to display one newest release per plugin; installed selections still resolve their exact historical version.
+
+Old tarballs and separately published icons/tutorials remain GitHub Release assets at each version's `source.spec` and `assetBase`. The catalog stores only references to those files. Removing historical entries can break old-version resource URLs or restoration, so publication appends new versions rather than replacing old records.
 
 Icons and tutorials are served through `/assets/plugins/{id}/{file}?v={version}`, with HEAD, Range and cache headers. Assets must be declared in the selected release. They are available before plugin installation.
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"log/slog"
 	"net/http"
 	"os"
 	"regexp"
@@ -87,9 +88,6 @@ func (m *Manager) CreateAccount(ctx context.Context, id string) error {
 func (m *Manager) spec(id string, record Account) runtime.Spec {
 	c := m.Config
 	environment := c.HostEnvironment(id, record.HostID, record.HostToken)
-	if m.Catalog != nil && m.Catalog.URL != "" {
-		environment["GO_BOT_PLUGIN_CATALOG_URL"] = m.Catalog.URL
-	}
 	spec := runtime.Spec{
 		DeploymentID: id, RunID: record.HostID,
 		Environment:  environment,
@@ -154,6 +152,7 @@ func (m *Manager) Ensure(ctx context.Context, id string) error {
 	}
 	if record.DesiredState == running && record.HostEndpoint != "" {
 		if m.probe(ctx, record.HostEndpoint, record.HostToken) == nil {
+			m.seedPluginCatalog(ctx, record, false)
 			return nil
 		}
 		record.HostEndpoint = ""
@@ -193,7 +192,11 @@ func (m *Manager) Ensure(ctx context.Context, id string) error {
 	for {
 		if err := m.probe(ctx, instance.Endpoint, record.HostToken); err == nil {
 			record.HostEndpoint = instance.Endpoint
-			return m.Store.Save(ctx, id, record)
+			if err := m.Store.Save(ctx, id, record); err != nil {
+				return err
+			}
+			m.seedPluginCatalog(ctx, record, true)
+			return nil
 		}
 		select {
 		case <-ctx.Done():
@@ -239,7 +242,18 @@ func (m *Manager) marketEntries(ctx context.Context, force bool) ([]catalog.Entr
 	if m.Catalog == nil {
 		return nil, errors.New("plugin_catalog_unavailable")
 	}
+	if force {
+		return m.Catalog.FreshEntries(ctx)
+	}
 	return m.Catalog.Entries(ctx, force)
+}
+
+// A catalog outage must not prevent an account from opening for ordinary chat.
+// Plugin requests retry synchronization and return their own explicit error.
+func (m *Manager) seedPluginCatalog(ctx context.Context, record Account, refresh bool) {
+	if err := m.syncPluginCatalog(ctx, record, refresh); err != nil {
+		slog.Warn("synchronize plugin catalog with Host", "error", err)
+	}
 }
 
 // SetPluginCatalog supplies a reviewed snapshot for embedded applications and

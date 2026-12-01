@@ -22,7 +22,7 @@ const settingsSavedHostApplyFailed = "settings_saved_host_apply_failed"
 type hostPluginSettings struct {
 	store   *accountsettings.Store
 	runtime *plugins.Manager
-	market  *catalog.Remote
+	market  *catalog.Snapshot
 	mu      sync.Mutex
 	entries []catalog.Entry
 }
@@ -154,7 +154,7 @@ func (m *hostPluginSettings) savePlugins(w http.ResponseWriter, r *http.Request,
 
 func (m *hostPluginSettings) pluginsHTTP(w http.ResponseWriter, r *http.Request) {
 	releases, marketErr := m.marketEntries(r.Context(), r.URL.Query().Get("refresh") == "true")
-	if marketErr != nil && r.Method != http.MethodGet {
+	if marketErr != nil {
 		settingsError(w, 503, "plugin_catalog_unavailable")
 		return
 	}

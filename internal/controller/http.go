@@ -266,6 +266,13 @@ func (m *Manager) forward(w http.ResponseWriter, r *http.Request, id string) {
 	if err == nil && (record.DesiredState != running || record.HostEndpoint == "" || record.HostID == "") {
 		err = errHostUnavailable
 	}
+	if err == nil && pluginMarketRequest(r) {
+		if syncErr := m.syncPluginCatalog(r.Context(), record, refreshPluginMarket(r)); syncErr != nil {
+			lock.Unlock()
+			httpError(w, http.StatusServiceUnavailable, syncErr.Error())
+			return
+		}
+	}
 
 	lock.Unlock()
 	if err != nil {

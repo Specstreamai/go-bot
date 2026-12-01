@@ -7,7 +7,6 @@ import (
 	"go-bot/plugin"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
 	"testing"
 )
 
@@ -20,31 +19,18 @@ func testPluginCatalog() []catalog.Entry {
 	return entries
 }
 
-func TestRemoteMarketRefreshDiscoversPluginsWithoutChangingSelectedReleases(t *testing.T) {
-	var updated atomic.Bool
-	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
-		entries := testPluginCatalog()
-		if updated.Load() {
-			next := entries[0]
-			next.Version = "0.2.0"
-			next.Source.Spec = next.Package + "@0.2.0"
-			added := entries[1]
-			added.ID, added.Package, added.Name = "mail", "@fixture/mail", "Mail"
-			added.Icon = catalog.AssetPrefix + "mail/icon.png"
-			added.Source.Spec = "@fixture/mail@0.1.0"
-			added.DefaultEnabled = false
-			entries = append(entries, next, added)
-		}
-		_ = json.NewEncoder(w).Encode(entries)
-	}))
-	defer server.Close()
+func TestControllerCatalogUpdatePreservesSelectedReleases(t *testing.T) {
 	account, _ := hostTestAccount(t)
-	entries, err := catalog.NewRemote(server.URL).Entries(t.Context(), false)
-	if err != nil {
-		t.Fatal(err)
+	entries := testPluginCatalog()
+	market := catalog.NewSnapshot()
+	deliver := func(entries []catalog.Entry) {
+		t.Helper()
+		data, _ := json.Marshal(entries)
+		if err := market.Replace(data); err != nil {
+			t.Fatal(err)
+		}
 	}
+	deliver(entries)
 	if err := account.Update(t.Context(), func(d *accountsettings.Data) error {
 		for _, e := range entries {
 			d.Plugins.Packages[e.Package] = plugin.PackageSelection{CatalogID: e.ID, Version: e.Version, Enabled: true}
@@ -53,7 +39,7 @@ func TestRemoteMarketRefreshDiscoversPluginsWithoutChangingSelectedReleases(t *t
 	}); err != nil {
 		t.Fatal(err)
 	}
-	manager := &hostPluginSettings{store: account, market: catalog.NewRemote(server.URL)}
+	manager := &hostPluginSettings{store: account, market: market}
 	get := func(path string) plugin.View {
 		t.Helper()
 		request := httptest.NewRequest(http.MethodGet, path, nil)
@@ -69,13 +55,18 @@ func TestRemoteMarketRefreshDiscoversPluginsWithoutChangingSelectedReleases(t *t
 	if view := get("/v1/settings/plugins"); len(view.Catalog) != 2 || len(view.Settings.Packages) != 2 {
 		t.Fatal("initial catalog or default selections are missing", view)
 	}
-	updated.Store(true)
-	if view := get("/v1/settings/plugins"); len(view.Catalog) != 2 || requests.Load() != 2 {
-		t.Fatal("ordinary reads bypassed the metadata cache", view)
-	}
+	next := entries[0]
+	next.Version = "0.2.0"
+	next.Source.Spec = next.Package + "@0.2.0"
+	added := entries[1]
+	added.ID, added.Package, added.Name = "mail", "@fixture/mail", "Mail"
+	added.Icon = catalog.AssetPrefix + "mail/icon.png"
+	added.Source.Spec = "@fixture/mail@0.1.0"
+	added.DefaultEnabled = false
+	deliver(append(entries, next, added))
 	view := get("/v1/settings/plugins?refresh=true")
-	if len(view.Catalog) != 3 || view.Catalog[0].Version != "0.2.0" || view.Catalog[2].ID != "mail" || requests.Load() != 3 {
-		t.Fatal("explicit refresh did not discover the new plugin and version", view)
+	if len(view.Catalog) != 3 || view.Catalog[0].Version != "0.2.0" || view.Catalog[2].ID != "mail" {
+		t.Fatal("Controller delivery did not update the Host market view", view)
 	}
 	resolved, err := manager.resolvePlugins(t.Context(), view.Settings)
 	if err != nil {
