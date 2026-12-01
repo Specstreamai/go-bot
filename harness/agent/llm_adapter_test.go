@@ -115,6 +115,14 @@ func TestLLMAdapterStreamChunksKeepsProviderFinishAndToolArguments(t *testing.T)
 			`data: {"choices":[{"index":0,"finish_reason":"tool_calls","delta":{}}]}`,
 			"data: [DONE]",
 		}, "\n\n") + "\n\n", llm.ChatCompletions},
+		{"responses-reordered", strings.Join([]string{
+			`data: {"type":"response.output_item.added","output_index":0,"item":{"id":"tool-1","type":"function_call","call_id":"call-1","name":"readfile","arguments":""}}`,
+			`data: {"type":"response.function_call_arguments.delta","output_index":0,"delta":"{\"p\":1}"}`,
+			`data: {"type":"response.output_text.delta","output_index":1,"item_id":"msg-1","content_index":0,"delta":"answer"}`,
+			`data: {"type":"response.output_item.done","output_index":1,"item":{"id":"msg-1","type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]}}`,
+			`data: {"type":"response.output_item.done","output_index":0,"item":{"id":"tool-1","type":"function_call","call_id":"call-1","name":"readfile","arguments":"{\"p\":1}"}}`,
+			`data: {"type":"response.completed","response":{"status":"completed","output":[{"id":"msg-1","type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]},{"id":"tool-1","type":"function_call","call_id":"call-1","name":"readfile","arguments":"{\"p\":1}"}],"usage":{"input_tokens":4,"output_tokens":2}}}`,
+		}, "\n\n") + "\n\n", llm.Responses},
 		{"responses", strings.Join([]string{
 			`data: {"type":"response.output_item.added","output_index":0,"item":{"type":"message","role":"assistant","content":[]}}`,
 			`data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"answer"}`,

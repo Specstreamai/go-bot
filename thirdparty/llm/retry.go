@@ -103,7 +103,7 @@ func RetryableGenerateError(ctx context.Context, response *Response, err error) 
 	}
 	var apiErr *APIError
 	if errors.As(err, &apiErr) {
-		if permanentProviderError(apiErr.Code, apiErr.Message) {
+		if billingOrQuotaError(apiErr.StatusCode, apiErr.Code) || permanentProviderError(apiErr.Code, apiErr.Message) {
 			return false
 		}
 		if apiErr.StatusCode != 0 {
@@ -127,12 +127,10 @@ func RetryableGenerateError(ctx context.Context, response *Response, err error) 
 
 func permanentProviderError(code, message string) bool {
 	value := strings.ToLower(strings.TrimSpace(code) + " " + strings.TrimSpace(message))
-	// Bailian also uses HTTP 429 for exhausted budgets and unpaid accounts, and
-	// some 5xx errors carry deterministic invalid-input codes.
+	// Some 5xx errors carry deterministic invalid-input codes. Billing failures
+	// are handled separately from structured fields, without matching messages.
 	for _, marker := range []string{
-		"commoditynotpurchased", "prepaidbilloverdue", "postpaidbilloverdue", "budgetlimitexceeded",
-		"free allocated quota exceeded", "billing or quota exhausted", "insufficient balance", "insufficient_balance", "insufficientbalance",
-		"budget management has been exhausted", "prepaid bill", "postpaid bill",
+		"commoditynotpurchased",
 		"invalidparameter", "invalid_parameter", "invalid parameter", "invalid request", "invalid_request",
 		"authentication", "unauthorized", "permission denied", "access denied", "accessdenied",
 		"content policy", "contentpolicy", "data inspection", "datainspectionfailed", "model not found", "model_not_found",

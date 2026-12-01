@@ -13,8 +13,10 @@ const (
 )
 
 type Endpoint struct {
-	BaseURL string
-	APIKey  string
+	// ChatGPTPlan selects the public OpenAI subscription route requirements.
+	ChatGPTPlan bool
+	BaseURL     string
+	APIKey      string
 }
 
 type ImageSource struct {

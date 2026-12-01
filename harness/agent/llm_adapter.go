@@ -27,16 +27,19 @@ type LLMStreamTransport interface {
 }
 
 type LLMAdapter struct {
-	EndpointURL         string
-	Transport           LLMTransport
-	Protocol            llm.Protocol
-	Images              ImageAttachmentReader
-	ImageAccessPath     func(agentcontent.ImageAttachment) string
-	ImageInputEnabled   bool
-	MaxInlineImageBytes int64
-	MaxImages           int
-	InlineByteQuantum   int64
-	ImageCountQuantum   int
+	// PreserveResponsesReplay retains opaque stateless Responses output only for
+	// the selected connection profile; ordinary compatible endpoints are unchanged.
+	PreserveResponsesReplay bool
+	EndpointURL             string
+	Transport               LLMTransport
+	Protocol                llm.Protocol
+	Images                  ImageAttachmentReader
+	ImageAccessPath         func(agentcontent.ImageAttachment) string
+	ImageInputEnabled       bool
+	MaxInlineImageBytes     int64
+	MaxImages               int
+	InlineByteQuantum       int64
+	ImageCountQuantum       int
 }
 
 type requestImageLoader interface {
@@ -134,13 +137,21 @@ func (a LLMAdapter) complete(ctx context.Context, messages []Message, specs []To
 	metadata := make(map[string]agentcontent.ImageAttachment)
 	route, _ := ModelRouteFromContext(ctx)
 	for _, message := range messages {
-		if replay := message.ProviderReplay; message.Role == "assistant" && a.Protocol == llm.AnthropicMessages && replay != nil && replay.Protocol == string(a.Protocol) && replay.EndpointID == route.Provider && replay.ModelID == route.Model && replay.EndpointURL == a.EndpointURL && ModelCallOptionsFromContext(ctx).Purpose != "compaction" {
-			raw, err := json.Marshal(replay.Content)
-			if err != nil {
-				return modeldata.AssistantMessage{}, err
+		if replay := message.ProviderReplay; message.Role == "assistant" && replay != nil && replay.Protocol == string(a.Protocol) && replay.EndpointID == route.Provider && replay.ModelID == route.Model && replay.EndpointURL == a.EndpointURL && ModelCallOptionsFromContext(ctx).Purpose != "compaction" {
+			if a.Protocol == llm.AnthropicMessages {
+				raw, err := json.Marshal(replay.Content)
+				if err != nil {
+					return modeldata.AssistantMessage{}, err
+				}
+				input = append(input, llm.Item{Type: "anthropic_message", Role: "assistant", Raw: raw})
+				continue
 			}
-			input = append(input, llm.Item{Type: "anthropic_message", Role: "assistant", Raw: raw})
-			continue
+			if a.PreserveResponsesReplay && a.Protocol == llm.Responses {
+				for _, raw := range replay.Content {
+					input = append(input, llm.Item{Type: "responses_replay", Raw: append(json.RawMessage(nil), raw...)})
+				}
+				continue
+			}
 		}
 		if message.Role == "assistant" && len(message.OrderedAssistantBlocks) > 0 {
 			ordered, err := orderedAssistantRequestItems(message.OrderedAssistantBlocks)
@@ -335,6 +346,19 @@ func (a LLMAdapter) complete(ctx context.Context, messages []Message, specs []To
 	output.Content = content.String()
 	if protocol == llm.AnthropicMessages && !output.MaxTokens && options.Purpose != "compaction" && len(response.NativeContent) > 0 {
 		output.ProviderReplay = &modeldata.ProviderReplay{EndpointURL: a.EndpointURL, Protocol: string(protocol), EndpointID: route.Provider, ModelID: route.Model, Content: response.NativeContent}
+	}
+	if a.PreserveResponsesReplay && protocol == llm.Responses && !output.MaxTokens && options.Purpose != "compaction" && len(response.Output) > 0 {
+		raw := make([]json.RawMessage, 0, len(response.Output))
+		for _, item := range response.Output {
+			if len(item.Raw) == 0 {
+				raw = nil
+				break
+			}
+			raw = append(raw, append(json.RawMessage(nil), item.Raw...))
+		}
+		if len(raw) > 0 {
+			output.ProviderReplay = &modeldata.ProviderReplay{EndpointURL: a.EndpointURL, Protocol: string(protocol), EndpointID: route.Provider, ModelID: route.Model, Content: raw}
+		}
 	}
 	return output, nil
 }

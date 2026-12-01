@@ -62,7 +62,7 @@ func NewClient(endpoint Endpoint, model string, httpClient *http.Client) (*Clien
 	}
 	safeHTTP := *httpClient
 	safeHTTP.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{endpoint: Endpoint{BaseURL: base, APIKey: strings.TrimSpace(endpoint.APIKey)}, model: strings.TrimSpace(model), http: &safeHTTP}, nil
+	return &Client{endpoint: Endpoint{BaseURL: base, APIKey: strings.TrimSpace(endpoint.APIKey), ChatGPTPlan: endpoint.ChatGPTPlan}, model: strings.TrimSpace(model), http: &safeHTTP}, nil
 }
 
 func (c *Client) Generate(ctx context.Context, request Request) (*Response, error) {
@@ -70,6 +70,12 @@ func (c *Client) Generate(ctx context.Context, request Request) (*Response, erro
 }
 
 func (c *Client) GenerateWithProtocol(ctx context.Context, protocol Protocol, request Request) (*Response, error) {
+	if c.endpoint.ChatGPTPlan {
+		if protocol != Responses {
+			return nil, fmt.Errorf("ChatGPT plan requires Responses")
+		}
+		return c.StreamWithProtocol(ctx, protocol, request, nil)
+	}
 	path, body, err := c.requestBody(protocol, request, false)
 	if err != nil {
 		return nil, err
@@ -170,6 +176,9 @@ func (c *Client) post(ctx context.Context, protocol Protocol, path string, body 
 }
 
 func (c *Client) requestBody(protocol Protocol, request Request, stream bool) (string, []byte, error) {
+	if c.endpoint.ChatGPTPlan && protocol != Responses {
+		return "", nil, fmt.Errorf("ChatGPT plan requires Responses")
+	}
 	if request.MaxOutputTokens < 0 {
 		return "", nil, fmt.Errorf("negative maximum output tokens")
 	}
@@ -179,11 +188,14 @@ func (c *Client) requestBody(protocol Protocol, request Request, stream bool) (s
 		return "/messages", body, err
 	case Responses:
 		input, err := encodeResponsesInput(request.Input)
+		if c.endpoint.ChatGPTPlan {
+			input, err = encodeChatGPTInput(request.Input)
+		}
 		if err != nil {
 			return "", nil, err
 		}
 		payload := map[string]any{"model": c.model, "input": input, "store": false, "stream": stream}
-		if request.MaxOutputTokens > 0 {
+		if request.MaxOutputTokens > 0 && !c.endpoint.ChatGPTPlan {
 			payload["max_output_tokens"] = request.MaxOutputTokens
 		}
 		effort := strings.TrimSpace(request.ReasoningEffort)
@@ -194,6 +206,14 @@ func (c *Client) requestBody(protocol Protocol, request Request, stream bool) (s
 		if len(request.Tools) > 0 {
 			payload["tools"] = encodeResponsesTools(request.Tools)
 			payload["tool_choice"] = defaultToolChoice(request.ToolChoice)
+		}
+		if c.endpoint.ChatGPTPlan {
+			payload["stream"] = true
+			payload["include"] = []string{"reasoning.encrypted_content"}
+			if len(request.Tools) > 0 {
+				payload["tools"] = []any{map[string]any{"type": "namespace", "name": "gobot", "description": "Tools executed by Go Bot on the user Host.", "tools": encodeResponsesTools(request.Tools)}}
+			}
+
 		}
 		body, err := json.Marshal(payload)
 		return "/responses", body, err
@@ -230,9 +250,15 @@ func decodeAPIError(status int, data []byte) error {
 			Code    string `json:"code"`
 			Type    string `json:"type"`
 			Message string `json:"message"`
+			Details struct {
+				ErrorCode string `json:"error_code"`
+			} `json:"details"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(data, &payload)
+	if payload.Error.Code == "" {
+		payload.Error.Code = payload.Error.Details.ErrorCode
+	}
 	if payload.Error.Code == "" {
 		payload.Error.Code = payload.Error.Type
 	}

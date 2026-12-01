@@ -210,6 +210,9 @@ func consumeResponsesStream(body io.Reader, sink StreamSink, activity func()) (*
 				return false, fmt.Errorf("Responses terminal event omitted response")
 			}
 			decoded, err := decodeResponses(event.Response)
+			if decoded == nil && err != nil {
+				return false, err
+			}
 			if decoded != nil && len(decoded.Output) == 0 {
 				decoded.Output = orderedItems(items)
 			}

@@ -222,3 +222,30 @@ func toolParameters(tool Tool) any {
 	}
 	return json.RawMessage(tool.Parameters)
 }
+
+// Preserve encrypted reasoning and the namespace on stateless plan-route replay.
+func encodeChatGPTInput(input []Item) ([]any, error) {
+	out := make([]any, 0, len(input))
+	for _, item := range input {
+		if item.Type == "reasoning" {
+			// Plain reasoning from another provider/model cannot supply this route's
+			// signed state. Portable messages and tool calls remain in the history.
+			if len(item.Raw) > 0 {
+				out = append(out, json.RawMessage(item.Raw))
+			}
+			continue
+		}
+		if item.Role == "system" {
+			item.Role = "developer"
+		}
+		wire, err := encodeResponsesInput([]Item{item})
+		if err != nil {
+			return nil, err
+		}
+		if item.Type == "tool_call" && len(wire) > 0 {
+			wire[0].(map[string]any)["namespace"] = "gobot"
+		}
+		out = append(out, wire...)
+	}
+	return out, nil
+}

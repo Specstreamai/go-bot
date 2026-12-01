@@ -159,7 +159,12 @@ func TestStreamErrorFramePreservesObservedOutputAndUpstreamCode(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				response, err := client.StreamWithProtocol(context.Background(), test.protocol, Request{}, nil)
+				response, err := client.StreamWithProtocol(context.Background(), test.protocol, Request{}, func(event StreamEvent) error {
+					if event.Type == "response.failed" && event.Response == nil {
+						return errors.New("terminal event has no response")
+					}
+					return nil
+				})
 				var upstream *APIError
 				if !errors.As(err, &upstream) || upstream.Code != "rate_limit_exceeded" {
 					t.Fatalf("stream error = %v", err)
