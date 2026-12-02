@@ -141,7 +141,7 @@ func (d *Driver) Ensure(ctx context.Context, s runtime.Spec) (runtime.Instance, 
 		"run", "--pull=never", "--detach", "--init", "--name", name,
 		"--add-host", "host.docker.internal:host-gateway",
 		"--publish", net.JoinHostPort(endpointHost, "") + ":8080",
-		"--pids-limit", "1024", "--memory", "2048m", "--cpus", "2",
+		"--pids-limit", "1024", "--memory", "4096m", "--cpus", "2",
 		"--shm-size", "512m", "--workdir", "/root/harness",
 		"--mount", "type=volume,source=" + DataVolumeName(s.DeploymentID) + ",target=/root/harness",
 	}
