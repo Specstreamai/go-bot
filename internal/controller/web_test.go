@@ -14,6 +14,7 @@ func TestControllerServesWebRoutesAndLeavesAPIRoutesDistinct(t *testing.T) {
 	files := fstest.MapFS{
 		"index.html":     {Data: []byte("<!doctype html><title>Go Bot</title>")},
 		"assets/main.js": {Data: []byte("const page = 'Go Bot'")},
+		"theme-init.js":  {Data: []byte("document.documentElement.dataset.theme = 'light'")},
 	}
 	handler := (&Manager{}).HandlerWithWeb(WebOptions{Files: files})
 	for _, tc := range []struct {
@@ -32,6 +33,8 @@ func TestControllerServesWebRoutesAndLeavesAPIRoutesDistinct(t *testing.T) {
 		{"/chat/6c265cac-35e2-471a-80e1-45e066a909be", "GET", "text/html", "no-cache", 200},
 		{"/", "HEAD", "text/html", "no-cache", 200},
 		{"/assets/main.js", "GET", "javascript", "immutable", 200},
+		{"/theme-init.js", "GET", "javascript", "no-cache", 200},
+		{"/theme-init.js", "HEAD", "javascript", "no-cache", 200},
 		{"/assets/no.js", "GET", "text/plain", "", 404},
 		{"/chat/not-an-id", "GET", "text/plain", "", 404},
 		{"/v1/unknown", "GET", "text/plain", "no-store", 404},

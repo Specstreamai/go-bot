@@ -18,7 +18,7 @@ func serveWeb(w http.ResponseWriter, r *http.Request, files fs.FS) bool {
 	if files == nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		return false
 	}
-	if strings.HasPrefix(r.URL.Path, "/assets/") {
+	if strings.HasPrefix(r.URL.Path, "/assets/") || r.URL.Path == "/theme-init.js" {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		info, err := fs.Stat(files, name)
 		if err != nil || !info.Mode().IsRegular() {
@@ -26,7 +26,7 @@ func serveWeb(w http.ResponseWriter, r *http.Request, files fs.FS) bool {
 			return true
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if name == "assets/licenses.txt" {
+		if name == "assets/licenses.txt" || name == "theme-init.js" {
 			w.Header().Set("Cache-Control", "no-cache")
 		} else {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
