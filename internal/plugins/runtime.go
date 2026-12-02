@@ -8,6 +8,7 @@ import (
 	"go-bot/harness/skills"
 	"go-bot/internal/authorization"
 	"go-bot/internal/credentials"
+	"go-bot/internal/proactive"
 	mcpconfig "go-bot/mcp"
 	"go-bot/plugin"
 )
@@ -40,6 +41,7 @@ type RuntimeConfig struct {
 	Log              func(string, string)
 	Changed          func()
 	ProactiveChanged func() error
+	ProactiveNotify  func(proactive.PluginEvent) (proactive.EventReceipt, error)
 }
 
 func runtimeEnvironment() []string {

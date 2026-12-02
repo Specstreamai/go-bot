@@ -17,6 +17,7 @@ const (
 	ChangeWake  WakeReason = "information-changed"
 	RecoverWake WakeReason = "recovery"
 	EnabledWake WakeReason = "enabled"
+	PluginWake  WakeReason = "plugin-event"
 )
 
 // State is a recovery projection, never a second copy of conversation data.

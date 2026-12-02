@@ -1,6 +1,7 @@
 package sessionformat
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -29,5 +30,24 @@ func TestInspectV4JSONLRejectsCorruptPendingInbox(t *testing.T) {
 		`{"type":"agent/inbox/spliced","seq":1,"time":3,"data":{"target":"next-step","start":0,"inserted":[` + message + `]}}` + "\n"
 	if _, err := InspectV4JSONL(strings.NewReader(log)); err == nil || !strings.Contains(err.Error(), "already pending") {
 		t.Fatalf("duplicate pending input was restored: %v", err)
+	}
+}
+
+func TestInspectV4PluginFactsKeepHostIdentity(t *testing.T) {
+	message := `{"id":"event-1","role":"user","source":{"kind":"plugin","pluginId":"github","instanceId":"work"},"content":[{"type":"text","text":"structured event facts"}]}`
+	log := physicalV4Header + "\n" + `{"type":"user/message","seq":0,"time":2,"data":` + message + `,"surfaceOp":"append"}` + "\n"
+	inspection, err := InspectV4JSONL(strings.NewReader(log))
+	if err != nil || len(inspection.Surface.Messages) != 1 {
+		t.Fatalf("plugin input not replayable: %v", err)
+	}
+	if !strings.Contains(string(inspection.Surface.Messages[0]), `"instanceId":"work"`) {
+		t.Fatal("source lost in projection")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(`{"data":`+message+`}`), &fields); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateV4RawAdmission(fields, "user/message"); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -59,14 +59,37 @@ not isolate Node plugins from the container operating system.
 
 ## New external information
 
-An enabled plugin can `await ctx.host.proactive.changed()` when it has new
-external information. This records only a pending check and its time; it does
-not force a turn, steer an Agent, forward the event body, or create a Schedule.
-Keep the actual information in its normal source and make it available through
-the plugin's tools or context contribution. Go's proactive service collects
-current information when its quiet-window and minimum-interval conditions are
-satisfied; an earlier AI timer remains independent. Installation alone does not
-subscribe to third-party events automatically.
+An enabled plugin can submit structured facts from its upstream native event
+receiver:
+
+```ts
+const receipt = await ctx.host.proactive.notify({
+  type: 'pull_request.review_submitted',
+  occurredAt: '2026-12-03T10:00:00Z', // optional RFC3339 time
+  data: { pullRequestUrl: 'https://github.com/owner/repo/pull/123' },
+})
+```
+
+The Host supplies `source: {kind:'plugin', pluginId, instanceId}` and its receipt
+time. Plugins cannot select an account, session or source. Events must contain
+an object `data` and fit within 32 KiB; no generated summary is needed. An
+accepted event offers a background research run immediately, bypassing the
+conversation quiet window and minimum interval. The single driver processes
+events serially, through the ordinary next-turn inbox and `user/message` with
+the plugin source; it never interrupts a running turn. The same source is in
+the model-visible JSON. Events are background facts, not user authorization.
+
+The receipt is `{accepted:true}` or `{accepted:false,reason}` (`disabled`,
+`not-ready`, `queue-full`). Acceptance does not mean research or user delivery
+has finished. The runtime handoff is bounded at 64 pending events, with no
+separate event store or restart replay guarantee. Disabled research is never
+implicitly enabled. Actual details remain queryable through normal tools/Skills.
+
+The legacy `changed()` method still signals a windowed, payload-free check;
+new external event integrations should use `notify()`. Installation alone does
+not subscribe to third-party events. Event reception is optional: the initial
+native integrations are selected GitHub PR events and Gmail new inbox mail.
+No dynamic prompt/context contribution or common webhook receiver is needed.
 
 ## Plugin display metadata
 

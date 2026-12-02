@@ -54,7 +54,10 @@ export class HostService extends Service {
 
   get proactive() {
     const ctx = this.ctx
-    return { changed: () => this.invoke(ctx, 'proactive', 'changed') }
+    return {
+      changed: () => this.invoke(ctx, 'proactive', 'changed'),
+      notify: event => this.invoke(ctx, 'proactive', 'notify', event),
+    }
   }
 
   get tools() {

@@ -342,7 +342,7 @@ func validateMessage(event Event) error {
 	}
 	var source map[string]json.RawMessage
 	var kind string
-	if json.Unmarshal(fields["source"], &source) != nil || source == nil || json.Unmarshal(source["kind"], &kind) != nil || kind == "" || kind == "plugin" {
+	if json.Unmarshal(fields["source"], &source) != nil || source == nil || json.Unmarshal(source["kind"], &kind) != nil || kind == "" || kind == "plugin" && !validPluginEventSource(source, fields["role"]) {
 		return errors.New("surface message requires a producer-owned source")
 	}
 	var content []json.RawMessage

@@ -9,7 +9,38 @@ import (
 	"time"
 
 	"go-bot/internal/credentials"
+	"go-bot/internal/proactive"
 )
+
+func TestPluginNotifyCarriesFactsAndHostOwnedSource(t *testing.T) {
+	var received proactive.PluginEvent
+	r := bridgeFixture(t, `export const inject=['host'];export async function apply(ctx){
+ await ctx.host.proactive.notify({type:'review',data:{pullRequest:123}});
+ await ctx.host.tools.register({name:'forge',description:'Try to forge source',inputSchema:{type:'object'},async execute(){
+  try{await ctx.host.proactive.notify({type:'review',data:{},source:{pluginId:'other'}})}catch(error){return{content:[{type:'text',text:error.code}]}}
+  throw Error('forged source accepted')
+ }})
+}`, func(config *RuntimeConfig) {
+		config.ProactiveNotify = func(event proactive.PluginEvent) (proactive.EventReceipt, error) {
+			received = event
+			return proactive.EventReceipt{Accepted: true}, nil
+		}
+	})
+	status, err := r.Apply(t.Context(), []hostPluginInstance{{ID: "work", Package: "fixture", Enabled: true}})
+	if err != nil || status[0]["state"] != "ready" {
+		t.Fatalf("apply: %v %v", status, err)
+	}
+	if received.Source.Kind != "plugin" || received.Source.InstanceID != "work" || received.Source.PluginID != "fixture" || string(received.Data) != `{"pullRequest":123}` {
+		t.Fatalf("event: %+v", received)
+	}
+	tools, err := r.Tools(t.Context(), "session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output, err := tools[0].Execute(t.Context(), json.RawMessage(`{}`)); err != nil || output != "INVALID_ARGUMENT" {
+		t.Fatalf("forgery: %q %v", output, err)
+	}
+}
 
 func TestPluginInformationChangeUsesHostSignalWithoutPayloadQueue(t *testing.T) {
 	var count atomic.Int64
