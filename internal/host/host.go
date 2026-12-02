@@ -73,6 +73,9 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	if err := durablefs.EnsureDirectory(root); err != nil {
 		return err
 	}
+	if err := seedDevelopmentDependencies(filepath.Join(root, "workspaces", "spaces"), os.Getenv("GO_BOT_DEV_NODE_MODULES")); err != nil {
+		return fmt.Errorf("initialize development dependencies: %w", err)
+	}
 	mode := "container"
 	if c.Host.DataMounted {
 		mode = "mounted"
@@ -102,20 +105,12 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	if err := seedSkillCreator(dshHome, skills.UserAgentsHome); err != nil {
 		return fmt.Errorf("initialize skill-creator: %w", err)
 	}
-	spaceStore, err := spaces.Open(filepath.Join(dshHome, "spaces", "spaces.sqlite"), "/usr/share/go-bot/spaces/node_modules")
+	spaceStore, err := spaces.Open(filepath.Join(dshHome, "spaces", "spaces.sqlite"), filepath.Join(root, "workspaces", "spaces"))
 	if err != nil {
 		return fmt.Errorf("open spaces: %w", err)
 	}
 	defer spaceStore.Close()
-	previewListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return fmt.Errorf("listen for Space browser preview: %w", err)
-	}
-	previewServer := &http.Server{Handler: spaceStore.AgentPreviewHandler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
-	defer previewServer.Close()
-	previewErr := make(chan error, 1)
-	go func() { previewErr <- previewServer.Serve(previewListener) }()
-	previewBase := "http://" + previewListener.Addr().String()
+
 	if err := seedSpaceBuilder(dshHome, skills.UserAgentsHome); err != nil {
 		return err
 	}
@@ -315,20 +310,8 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 					}
 					return models.route(sid)
 				}, ResolveSelectedModel: models.selected,
-				BeforePublish: func(ctx context.Context, live *assembly.NativeLive) error {
-					ids, e := spaceStore.TerminalSessionActionRuns(ctx, sid)
-					if e != nil {
-						return e
-					}
-					for _, id := range ids {
-						if e = live.Agent.CancelQueuedMessage(ctx, id); e != nil && !errors.Is(e, agent.ErrQueuedMessageNotFound) {
-							return e
-						}
-					}
-					return nil
-				},
 				PresetToolProviders: map[string]assembly.NativePresetToolProvider{
-					"space": newSpaceToolProvider(spaceStore, previewBase),
+					"space": newSpaceToolProvider(spaceStore),
 				},
 				ToolSource: extensions.Tools, PromptSource: extensions.AssemblePrompt, ToolInvocationSource: extensions.ToolInvocations,
 				ExtensionScope: func() assembly.NativeExtensionScope { return mcpManager.NewScope() },
@@ -479,19 +462,6 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	if err = native.Schedule.Start(runCtx); err != nil {
 		return err
 	}
-	spaceRunner := spaceExecutor(spaceStore, native)
-	spaceStore.Executor = spaceRunner
-	if err := spaceRunner.Recover(runCtx); err != nil {
-		return err
-	}
-	spaceDone := make(chan error, 1)
-	go func() { spaceDone <- spaceRunner.Run(runCtx) }()
-	defer func() {
-		cancel()
-		if e := <-spaceDone; e != nil {
-			slog.Error("space executor stopped", "error", e)
-		}
-	}()
 	base := httpapi.NewNativeHostHTTP(native, httpapi.NativeWorkerHTTPOptions{
 		HostFilesRoot: root,
 		ReadSchedules: scheduleStore.Load,
@@ -591,7 +561,6 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	select {
 	case <-runCtx.Done():
 	case runErr = <-serveErr:
-	case runErr = <-previewErr:
 	}
 	draining.Store(true)
 	cancel()

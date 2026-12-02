@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SpaceCache, type SpaceView, type SpaceStorage, type StoredSpace } from '../src/spaces/cache.ts'
 import type { SpaceRequest } from '../src/spaces/bridge.ts'
-const view = (title = 'My trip'): SpaceView => ({ space: { id: 'one', title, type: 'travel', sessionId: 'chat', revision: 1, pinned: true, hidden: false, archived: false, updatedAt: 'now' }, html: '<h1>' + title + '</h1>', data: { value: { note: title }, updatedAt: title }, state: {} })
+const view = (title = 'My trip'): SpaceView => ({ space: { id: 'one', title, type: 'travel', projectPath: '/workspaces/spaces/one', published: true, pinned: true, hidden: false, archived: false, updatedAt: 'now' }, html: '<h1>' + title + '</h1>', data: { value: { note: title }, updatedAt: title }, state: {} })
 function memory(): SpaceStorage {
   const data = new Map<string, StoredSpace>()
   return { async read(id) { return structuredClone(data.get(id)) }, async write(id, value) { data.set(id, structuredClone(value)) } }

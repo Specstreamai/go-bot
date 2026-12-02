@@ -9,7 +9,7 @@
 | Account setting was saved but the running Host did not apply it | Retry the settings request or reopen the account to apply the Redis settings |
 | ECI Running but controller never ready | Check private-IP reachability, TCP 8080, Host logs, the filesystem and the internal Host token |
 | Web search is unconfigured | Save a DeepSeek search API key in **Settings → Web search** |
-| Browser frontend CORS blocked | Open the UI from the Controller URL. For Vite, set the Controller’s exact loopback `--web-dev-origin` |
+| Browser frontend CORS blocked | Use the current Controller build, which accepts cross-origin API requests. Check that the request reaches Controller and that the Vite `/v1` proxy targets its port |
 | POST failed after a disconnect | Read history/events before deciding to submit again; controller intentionally does not replay uncertain sends |
 | Stop Host could not confirm ECI release | Check the reported cloud error and retry Stop Host. ECI instance storage lasts until release |
 | Docker Host or Controller image missing | Rerun install.sh or explicitly `docker pull` the configured image. Neither Compose nor start.sh builds or pulls at startup |

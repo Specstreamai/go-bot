@@ -1,27 +1,24 @@
 import { useSpaceCache, useCachedSpace } from '../../frontend/src/spaces/cacheContext'
 import { SpaceDocument } from './SpaceDocument'
-import { SpaceManager } from './SpaceManager'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { BackHandler, Keyboard, Pressable, ScrollView, Text, View } from 'react-native'
-import { WebView } from 'react-native-webview'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ArrowLeft, Ellipsis } from 'lucide-react-native'
 import type { Controller } from './api'
 import { Button, Hint, ink, Panel, type PageChrome } from './ui'
 import { useLocale } from './locale'
-import { handleSpaceMessage, spacePath, type SpaceRow, type SpaceRelease } from '../../frontend/src/spaces/bridge'
+import { spacePath, type SpaceRow } from '../../frontend/src/spaces/bridge'
 
 export function Spaces({
   api,
   active,
-  openChat,
   onExit,
   header,
   navigation,
   bottomInset,
   selectedId,
   sidebar
-}: PageChrome & { api: Controller; active: boolean; openChat: (id: string) => void; onExit: () => void; selectedId?: string; sidebar?: boolean }) {
+}: PageChrome & { api: Controller; active: boolean; onExit: () => void; selectedId?: string; sidebar?: boolean }) {
   const cache = useSpaceCache()
   const [, redraw] = useState(0)
   useEffect(() => {
@@ -34,27 +31,16 @@ export function Spaces({
   const { t } = useLocale(),
     [rows, setRows] = useState<SpaceRow[]>([]),
     [localSelected, setSelected] = useState<SpaceRow>(),
-    [html, setHTML] = useState(''),
-    [documentKey, setDocumentKey] = useState(''),
     [error, setError] = useState(''),
     [all, setAll] = useState(false),
     [version, setVersion] = useState(0)
   const selected = selectedId ? cache.get(selectedId).view?.space ?? rows.find(row => row.id === selectedId) : localSelected
-  const [manage, setManage] = useState(false),
-    [preview, setPreview] = useState<string>()
-  useEffect(() => {
-    setManage(false)
-    setPreview(undefined)
-  }, [selected?.id])
-  const web = useRef<WebView<{}>>(null),
-    generation = useRef(0),
-    inflight = useRef(0)
-  const documentSource = useMemo(() => ({ html }), [html])
+  const [menu, setMenu] = useState(false)
+  useEffect(() => setMenu(false), [selected?.id])
   useEffect(() => {
     if (!active) return
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
       if (Keyboard.isVisible()) {
-        web.current?.injectJavaScript('if(document.activeElement)document.activeElement.blur();true;')
         Keyboard.dismiss()
         return true
       }
@@ -62,21 +48,12 @@ export function Spaces({
         onExit()
         return true
       }
-      if (preview) {
-        setPreview(undefined)
-        setManage(true)
-        return true
-      }
-      if (manage) {
-        setManage(false)
-        return true
-      }
       if (sidebar) onExit()
       else setSelected(undefined)
       return true
     })
     return () => listener.remove()
-  }, [active, selected?.id, manage, preview, onExit, sidebar])
+  }, [active, selected?.id, onExit, sidebar])
   const request = cache.request
   useEffect(() => {
     if (!active) return
@@ -100,27 +77,6 @@ export function Spaces({
       clearInterval(timer)
     }
   }, [active, request, version])
-  useEffect(() => {
-    setHTML('')
-    generation.current++
-    if (!selected || !active || !preview) return
-    let live = true
-    void request<SpaceRelease>(spacePath(selected.id) + (preview ? '/builds/' + encodeURIComponent(preview) : '/release')).then(
-      (r) => {
-        if (live) {
-          setHTML(r.html)
-          setDocumentKey(selected.id + ':' + selected.revision + ':' + (preview ?? 'live'))
-        }
-      },
-      () => {
-        if (live) setError('Could not open space.')
-      }
-    )
-    return () => {
-      live = false
-      generation.current++
-    }
-  }, [selected?.id, selected?.revision, active, request, preview])
   async function update(row: SpaceRow, changes: Partial<SpaceRow>) {
     try {
       const next = await request<SpaceRow>(spacePath(row.id), {
@@ -136,19 +92,6 @@ export function Spaces({
       setError('Could not update. Please retry.')
     }
   }
-  async function message(raw: string) {
-    if (!selected || raw.length > 3 * 1024 * 1024 || inflight.current >= 8) return
-    const g = generation.current
-    inflight.current++
-    try {
-      const reply = await handleSpaceMessage(JSON.parse(raw), selected.id, request, !!preview)
-      if (reply && g === generation.current)
-        web.current?.injectJavaScript('window.goBotSpaceReceive(' + JSON.stringify(reply).replace(/</g, '\\u003c') + ');true;')
-    } catch {
-    } finally {
-      inflight.current--
-    }
-  }
   return (
     <View style={{ flex: 1, paddingBottom: selected ? bottomInset : 0 }}>
       {selected ? (
@@ -161,59 +104,27 @@ export function Spaces({
                 <ArrowLeft size={22} color={ink} strokeWidth={1.65} />
               </Pressable>}
               <Text numberOfLines={1} style={{ flex: 1, color: ink, fontSize: 17, fontWeight: '500', letterSpacing: -.25 }}>{selected.title}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel={t(manage ? 'Use space' : 'Manage space')} onPress={() => { setManage(!manage); setPreview(undefined) }}
-                style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed || manage ? '#ededed' : 'transparent' })}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t('Space actions')} onPress={() => { setMenu(!menu) }}
+                style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed || menu ? '#ededed' : 'transparent' })}>
                 <Ellipsis size={23} color={ink} strokeWidth={1.7} />
               </Pressable>
             </View>
-            {preview && <Hint>{t('Read-only preview')}</Hint>}
-            {manage && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 10 }}>
+            {menu && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 10 }}>
               <Button label={t(selected.pinned ? 'Unpin' : 'Pin')} onPress={() => void update(selected, { pinned: !selected.pinned })} />
               <Button label={t(selected.hidden ? 'Show' : 'Hide')} onPress={() => void update(selected, { hidden: !selected.hidden })} />
               <Button
                 label={t(selected.archived ? 'Restore' : 'Archive')}
                 onPress={() => void update(selected, { archived: !selected.archived })}
               />
-              {!!selected.sessionId && <Button label={t('Edit in chat')} onPress={() => openChat(selected.sessionId)} />}
             </View>}
             <Hint error>{t(error)}</Hint>
           </View>
-          {manage && active && !selected.archived ? (
-            <SpaceManager
-              api={api}
-              row={selected}
-              onPreview={(key) => {
-                setPreview(key)
-                setManage(false)
-              }}
-              onChat={openChat}
-              onChanged={() => { setVersion((v) => v + 1); void cache.refresh(selected.id).catch(() => {}) }}
-            />
-          ) : selected.archived ? (
+          {selected.archived ? (
             <Hint>{t('Restore this space to use it.')}</Hint>
-          ) : !selected.revision ? (
+          ) : !selected.published ? (
             <Hint>{t('This space is waiting for its first publication.')}</Hint>
-          ) : !preview && active ? (
+          ) : active ? (
             <CachedDocument id={selected.id} />
-          ) : html && active && documentKey === selected.id + ':' + selected.revision + ':' + (preview ?? 'live') ? (
-            <WebView<{}>
-              key={selected.id + ':' + selected.revision + ':' + (preview ?? 'live')}
-              ref={web}
-              source={documentSource}
-              originWhitelist={['*']}
-              onMessage={(e) => void message(e.nativeEvent.data)}
-              onShouldStartLoadWithRequest={(r) => r.url === 'about:blank' || r.url === 'about:srcdoc'}
-              javaScriptCanOpenWindowsAutomatically={false}
-              setSupportMultipleWindows={false}
-              allowFileAccess={false}
-              allowFileAccessFromFileURLs={false}
-              allowUniversalAccessFromFileURLs={false}
-              sharedCookiesEnabled={false}
-              thirdPartyCookiesEnabled={false}
-              domStorageEnabled={false}
-              onError={() => setError('Could not open space.')}
-              style={{ flex: 1, backgroundColor: '#fff' }}
-            />
           ) : (
             <Hint>{t('Loading…')}</Hint>
           )}
@@ -243,7 +154,7 @@ export function Spaces({
                       {row.pinned ? '★ ' : ''}
                       {row.title}
                     </Text>
-                    <Hint>{t(row.archived ? 'Archived' : row.revision ? 'Published' : 'Draft')}</Hint>
+                    <Hint>{t(row.archived ? 'Archived' : row.published ? 'Published' : 'Draft')}</Hint>
                   </Panel>
                 </Pressable>
               ))}

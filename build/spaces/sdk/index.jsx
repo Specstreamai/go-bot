@@ -15,9 +15,10 @@ function useAsset(asset){
  return {key,record,error,reload:()=>setVersion(v=>v+1)};
 }
 export function SpaceImage({asset,alt='',style,...props}){
- const {key}=useAsset(asset);
+ const {key}=useAsset(asset),[thumbnail,setThumbnail]=useState();
+ useEffect(()=>{let live=true;setThumbnail(undefined);if(key&&space.assets.preview)space.assets.thumbnail(key).then(url=>{if(live)setThumbnail(url)},()=>{});return()=>{live=false}},[key]);
  if(!key)return null;
- return <img {...props} src={space.assets.url(key)} alt={alt} style={{maxWidth:'100%',...style}} onClick={space.assets.preview?undefined:()=>space.assets.open(key)}/>;
+ return <img {...props} src={space.assets.preview?thumbnail:space.assets.url(key)} alt={alt} style={{maxWidth:'100%',...style}} onClick={space.assets.preview?undefined:()=>space.assets.open(key)}/>;
 }
 export function SpaceVideo({asset,style,...props}){
  const {key,record,error,reload}=useAsset(asset);

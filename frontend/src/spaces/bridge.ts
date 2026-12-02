@@ -6,23 +6,15 @@ export type SpaceRow = {
   id: string
   title: string
   type: SpaceType
-  sessionId: string
-  revision: number
+  projectPath: string
+  published: boolean
   pinned: boolean
   hidden: boolean
   archived: boolean
   updatedAt: string
   visibleNow?: boolean
 }
-export type SpaceRelease = { revision: number; source: string; css: string; html: string; createdAt: string }
 export const spacePath = (id: string) => '/v1/spaces/' + encodeURIComponent(id)
-// getRandomValues also works in an HTTP or opaque-origin container, where
-// crypto.randomUUID may be unavailable. These keys are not credentials.
-export const newSpaceKey = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, '0')).join('-')
-const part = (value: unknown) => {
-  if (typeof value !== 'string' || !value || value.length > 128) throw Error('Invalid identifier')
-  return encodeURIComponent(value)
-}
 const write = (method: string, body: unknown): RequestInit => {
   const raw = JSON.stringify(body)
   return { method, headers: { 'Content-Type': 'application/json' }, body: raw }
@@ -37,7 +29,7 @@ export async function handleSpaceMessage(raw: unknown, id: string, request: Spac
   try {
     const a = m.args ?? {},
       base = spacePath(id)
-    if (readOnly && !['data.read', 'actionRuns.get', 'state.read', 'assets.get', 'assets.thumbnail'].includes(m.method ?? ''))
+    if (readOnly && !['data.read', 'state.read', 'assets.get', 'assets.thumbnail'].includes(m.method ?? ''))
       throw Error('Read-only preview')
     switch (m.method) {
       case 'assets.get':
@@ -58,24 +50,12 @@ export async function handleSpaceMessage(raw: unknown, id: string, request: Spac
         }
         break
       }
-      case 'assets.playing':
-        if (!readOnly) reply.value = null
-        break
       case 'data.read':
         reply.value = await request(base + '/data')
         break
       case 'data.write':
         if (!a.value || typeof a.value !== 'object' || Array.isArray(a.value)) throw Error('Invalid data')
         reply.value = await request(base + '/data', write('PUT', { value: a.value }))
-        break
-      case 'actions.invoke':
-        reply.value = await request(
-          base + '/actions/' + part(a.name) + '/invoke',
-          write('POST', { requestKey: part(a.requestKey), args: a.args ?? {} })
-        )
-        break
-      case 'actionRuns.get':
-        reply.value = await request(base + '/action-runs/' + part(a.id))
         break
       case 'state.read':
         reply.value = await request(base + '/state')

@@ -41,12 +41,12 @@ commands, use the guides above.
 | [Memory runtime context](memory-runtime-context-plan.zh-CN.md) | Saved facts as runtime snapshots, fixed system guidance and preset controls |
 | [Schedules and workspaces](schedule-parity-plan.zh-CN.md) | Delivery, working directories and archival |
 | [Spaces implementation](spaces-implementation.zh-CN.md) | Host data and APIs, React publishing, cross-platform containers and space-builder Skill |
-| [Space media](space-media-plan.zh-CN.md) | Images, video, files, streaming uploads and portable backups |
+| [Space media](space-media-plan.zh-CN.md) | Application-owned files and separate SDK uploads |
 | [Space JSON storage](space-json-storage-plan.zh-CN.md) | One JSON document, whole saves, gzip storage and shared tool-output handling |
-| [Spaces complete personal workflow](spaces-complete-flow.zh-CN.md) | Collections, builds, confirmed actions, durable refresh, recovery and zero-cost acceptance |
+| [Spaces complete personal workflow](spaces-complete-flow.zh-CN.md) | Independent projects, normal builds, publication and SDK data |
 | [Space design references](space-design-references.zh-CN.md) | Original awesome-design-md workspace references, initialization and retired design-Skill cleanup |
 | [Space chat cards](space-chat-cards.zh-CN.md) | ID-only showspace, shared client cache and read-only chat previews |
-| [Space execution](space-execution-plan.zh-CN.md) | Standard builds Spaces directly; actions and refresh reuse the originating conversation |
+| [Space execution](space-execution-plan.zh-CN.md) | Independent Space projects, normal application tooling and no chat binding |
 | [Proactive assistance](proactive-discovery-plan.zh-CN.md) | Background context, wake decisions and main-chat delivery |
 | [Proactive experience evaluation](proactive-service-real-world-test-plan.zh-CN.md) | Planned week-long multi-session history and real-model observation from the user's perspective |
 | [Permissions and approvals](permission-parity-plan.zh-CN.md) | Per-session execution permissions and human approval |

@@ -2,13 +2,14 @@ package spaces
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestSpaceJSONIsCompressedOnlyInSQLite(t *testing.T) {
 	s, path := testStore(t)
-	v, e := s.Create(t.Context(), "Reading", "chat", "")
+	v, e := s.Create(t.Context(), "Reading", "")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -23,25 +24,8 @@ func TestSpaceJSONIsCompressedOnlyInSQLite(t *testing.T) {
 		t.Fatal("SQLite does not contain compressed bytes", kind, len(packed), e)
 	}
 	t.Logf("Synthetic reading JSON: %d bytes -> gzip %d bytes", len(raw), len(packed))
-	backup, e := s.Backup(t.Context(), v.ID)
-	if e != nil {
-		t.Fatal(e)
-	}
-	if e = s.db.QueryRow("SELECT typeof(snapshot),snapshot FROM backups WHERE id=?", backup.ID).Scan(&kind, &packed); e != nil || kind != "blob" {
-		t.Fatal("backup not compressed", kind, e)
-	}
-	exported, e := s.ReadBackup(t.Context(), v.ID, backup.ID)
-	if e != nil || string(exported.Snapshot.Data.Value) != string(raw) {
-		t.Fatal("backup export did not return normal JSON", e)
-	}
-	if _, e = s.WriteData(t.Context(), v.ID, Data{Value: json.RawMessage(`{"changed":true}`)}); e != nil {
-		t.Fatal(e)
-	}
-	if _, e = s.Restore(t.Context(), v.ID, backup.ID); e != nil {
-		t.Fatal(e)
-	}
 	s.Close()
-	s, e = Open(path, s.Modules)
+	s, e = Open(path, filepath.Join(filepath.Dir(path), "projects"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -51,7 +35,7 @@ func TestSpaceJSONIsCompressedOnlyInSQLite(t *testing.T) {
 		t.Fatal("compressed restore/reopen lost data", e)
 	}
 	var tables int
-	if e = s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name IN ('collections','records')").Scan(&tables); e != nil || tables != 0 {
+	if e = s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name IN ('collections','records','releases','builds','backups')").Scan(&tables); e != nil || tables != 0 {
 		t.Fatal("retired business store still created", tables, e)
 	}
 }

@@ -14,7 +14,6 @@ export interface SpaceMediaTransport {
   pick(spaceId: string, kind: string, file: unknown, signal: AbortSignal, progress: (value: MediaProgress) => void): Promise<{ assetId: string } | null>
   open(spaceId: string, assetId: string): Promise<void>
   download(spaceId: string, assetId: string): Promise<void>
-  exportBackup(spaceId: string, backupId: string): Promise<void>
 }
 export const assetPath = (space: string, asset: string) => '/v1/spaces/' + encodeURIComponent(space) + '/assets/' + encodeURIComponent(asset)
 export function mediaError(error: unknown) {

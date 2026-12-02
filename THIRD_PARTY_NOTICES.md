@@ -91,6 +91,16 @@ package metadata/distribution. Go libraries and versions are listed in go.mod.
 `thirdparty/` itself is our integration code; it is unrelated to storing license
 texts or vendoring actual third-party SDK source.
 
+## Space development dependencies
+
+The Host preinstalls React/ReactDOM 19.3.1 (MIT), Three.js 0.187.0 (MIT),
+Vite 8.4.1 (MIT), TypeScript 7.0.2 (Apache-2.0) and corresponding type
+packages (MIT) for ordinary application development. Exact dependency versions,
+integrity hashes and license identifiers are in build/spaces/package-lock.json;
+upstream licenses remain in the installed node_modules tree. The local
+@go-bot/spaces browser SDK is Go Bot code under this project's MIT license.
+Applications bundle the dependencies they use with their own build tools.
+
 ## Browser bundle
 
 The Web Controller serves bundled JavaScript dependency notices at

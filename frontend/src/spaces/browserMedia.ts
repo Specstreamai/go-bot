@@ -110,7 +110,4 @@ export class BrowserSpaceMedia implements SpaceMediaTransport {
     const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove()
   }
   async download(id: string, key: string) { const asset = await this.get(id, key); this.save(this.url(id, key) + '&download=1', asset.name) }
-  async exportBackup(id: string, backup: string) {
-    this.save(this.origin + '/v1/spaces/' + encodeURIComponent(id) + '/backups/' + encodeURIComponent(backup) + '/export?' + this.query, id + '-backup.zip')
-  }
 }

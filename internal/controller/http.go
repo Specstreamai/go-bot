@@ -51,7 +51,7 @@ func (m *Manager) HandlerWithWeb(web WebOptions) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The provider redirects without an account header and from another
 		// origin. Only this exact GET callback uses its one-time Host state;
-		// ordinary APIs retain their existing browser-origin checks.
+		// ordinary APIs use the same routing as other clients.
 		if strings.HasPrefix(r.URL.Path, mcpconfig.OAuthCallbackPath) {
 			m.mcpOAuthCallbackHTTP(w, r)
 			return
@@ -61,11 +61,16 @@ func (m *Manager) HandlerWithWeb(web WebOptions) http.Handler {
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/v1/") {
-			w.Header().Add("Vary", "Origin")
-			w.Header().Add("Vary", "Sec-Fetch-Site")
-			if !controllerBrowserOrigin(w, r, web.DevOrigin) {
-				httpError(w, http.StatusForbidden, "Controller only accepts same-origin browser requests")
-				return
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Add("Vary", "Access-Control-Request-Headers")
+			allowHeaders := r.Header.Get("Access-Control-Request-Headers")
+			if allowHeaders == "" {
+				allowHeaders = "*"
+			}
+			w.Header().Set("Access-Control-Allow-Headers", allowHeaders)
+			if r.URL.Path == hostFilesPath {
+				w.Header().Set("Access-Control-Expose-Headers", hostStorageHeader+", "+hostStorageSourceHeader)
 			}
 			w.Header().Set("Cache-Control", "no-store")
 		}
@@ -96,6 +101,14 @@ func (m *Manager) HandlerWithWeb(web WebOptions) http.Handler {
 			return
 		}
 		id := r.Header.Get(UserHeader)
+		if account := applicationFileAccount(r); account != "" {
+			if id != "" && id != account {
+				httpError(w, http.StatusBadRequest, "conflicting user identifiers")
+				return
+			}
+			id = account
+		}
+
 		// Native media elements cannot set X-User-ID. Keep query routing
 		// confined to inline session-file reads; it is not an API-wide login.
 		if isInlineSessionFile(r) || isInlineSpaceFile(r) {
@@ -299,6 +312,8 @@ func (m *Manager) forward(w http.ResponseWriter, r *http.Request, id string) {
 			req.Out.Header.Set("Authorization", "Bearer "+record.HostToken)
 		},
 		ModifyResponse: func(response *http.Response) error {
+			// Controller supplies CORS once, including for Host static files.
+			response.Header.Del("Access-Control-Allow-Origin")
 			if identity != nil && response.StatusCode == http.StatusOK && strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
 				stopPresence = m.trackClient(r.Context(), id, *identity)
 			}
@@ -346,5 +361,19 @@ func isInlineSpaceFile(r *http.Request) bool {
 		return false
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	return len(parts) == 6 && parts[0] == "v1" && parts[1] == "spaces" && uuid.Validate(parts[2]) == nil && uuid.Validate(parts[4]) == nil && ((parts[3] == "assets" && parts[5] == "content") || (parts[3] == "backups" && parts[5] == "export"))
+	return len(parts) == 6 && parts[0] == "v1" && parts[1] == "spaces" && uuid.Validate(parts[2]) == nil && uuid.Validate(parts[4]) == nil && (parts[3] == "assets" && parts[5] == "content")
+}
+
+// Published applications use an account path segment so ordinary relative URLs
+// retain account routing. This is the same read-only account selector as inline
+// media, never an API-wide authentication mechanism.
+func applicationFileAccount(r *http.Request) string {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return ""
+	}
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	if len(parts) >= 6 && parts[0] == "v1" && parts[1] == "spaces" && uuid.Validate(parts[2]) == nil && parts[3] == "app" && userName.MatchString(parts[4]) {
+		return parts[4]
+	}
+	return ""
 }

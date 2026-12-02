@@ -81,8 +81,8 @@ func realSpaceEvalPrompt(s realSpaceEvalSpec, id string) string {
 		interaction += "、标签筛选与摘要展开"
 	}
 	prompt := "请在当前会话中直接完成下面的空间任务，使用 space 工具构建、验证并发布。\nSpace ID: " + id + "\n" + s.Prompt +
-		"\n按手机体验设计一份统一 React TSX 前端，Web/桌面自然展示同一份界面。加载 space-builder 和平台说明。实际使用已安装的 agent-browser 打开 space preview，设置 390×844 CSS 像素视口，" + interaction +
-		"，保存 phone.png 与 editor.png。使用 readimage 读取实际截图判断布局，必要时调整。不要用截图像素数组或 OCR 替代看图。预览只读，不要把预览保存失败当作客户端缺陷，不搭建可写 mock 页面；真实保存由外部客户端另测。phone.png 展示最终发布版本的正常列表，editor.png 展示新增/编辑表单。通过工具确认正式发布后结束，不要求宽屏检查，不要反复读全量源码。"
+		"\n按手机体验设计一份统一 React TSX 前端，Web/桌面自然展示同一份界面。加载 space-builder 和平台说明。根据任务自行检查应用；需要时使用已安装的 agent-browser 打开项目的本地开发或静态服务器，设置 390×844 CSS 像素视口，" + interaction +
+		"，保存 phone.png 与 editor.png。使用 readimage 读取实际截图判断布局，必要时调整。不要用截图像素数组或 OCR 替代看图。项目预览没有平台 SDK 时不要把数据保存失败当作客户端缺陷，不搭建模拟 SDK 来冒充真实持久化；真实保存由外部客户端另测。phone.png 展示最终发布版本的正常列表，editor.png 展示新增/编辑表单。通过工具确认正式发布后结束，不要求宽屏检查，不要反复读全量源码。"
 	return prompt
 }
 
@@ -99,7 +99,7 @@ func collectSpaceSkillEvidence(journal []byte) (realSpaceSkillEvidence, error) {
 	evidence := realSpaceSkillEvidence{LoadedSkills: map[string]uint64{}, ReadFiles: map[string]uint64{}, CheckedTools: map[string]uint64{}}
 	type call struct {
 		Name string
-		Args struct{ Name, Path, Operation string }
+		Args struct{ Name, Path, Operation, Command string }
 	}
 	calls := map[string]call{}
 	for _, line := range bytes.Split(journal, []byte("\n")) {
@@ -127,7 +127,7 @@ func collectSpaceSkillEvidence(journal []byte) (realSpaceSkillEvidence, error) {
 				continue
 			}
 			calls[e.Data.CallID] = c
-			if c.Name == "space" && (c.Args.Operation == "prepare" || c.Args.Operation == "publish") && evidence.FirstBuild == 0 {
+			if c.Name == "space" && c.Args.Operation == "publish" && evidence.FirstBuild == 0 {
 				evidence.FirstBuild = e.Seq
 			}
 		}
@@ -142,8 +142,8 @@ func collectSpaceSkillEvidence(journal []byte) (realSpaceSkillEvidence, error) {
 			if c.Name == "readimage" {
 				evidence.CheckedTools["readimage"] = e.Seq
 			}
-			if c.Name == "space" && c.Args.Operation == "preview" {
-				evidence.CheckedTools["space:preview"] = e.Seq
+			if c.Name == "shellexecute" && strings.Contains(c.Args.Command, "agent-browser") {
+				evidence.CheckedTools["shellexecute"] = e.Seq
 			}
 		}
 		var content strings.Builder

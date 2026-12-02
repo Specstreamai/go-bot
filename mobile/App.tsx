@@ -235,7 +235,7 @@ function Workspace({ api, exitAccount }: { api: Controller; exitAccount: () => v
         preparation={preparation} retryPreparation={() => void prepare()} resolving={session === undefined} lookupError={lookupError} retryLookup={() => setLookupAttempt(value => value + 1)}
         selectSession={setSession} onUnavailable={unavailable} openModelSettings={openModelSettings} /></View>
         {spaceId && <Spaces api={api} active={tab === 'chat'} selectedId={spaceId} sidebar bottomInset={bottomInset}
-          onExit={() => setSpaceId(undefined)} openChat={id => { setSpaceId(undefined); setSession(id) }} />}
+          onExit={() => setSpaceId(undefined)} />}
       </View>
       <View style={{ width, flexShrink: 0 }} pointerEvents={tab === 'me' ? 'auto' : 'none'} accessibilityElementsHidden={tab !== 'me'} importantForAccessibility={tab === 'me' ? 'auto' : 'no-hide-descendants'}><Me api={api} cache={transcriptCache} active={tab === 'me'} page={mePage} onPageChange={setMePage}
         section={section} open={setSection} close={() => setSection(null)} exitAccount={exitAccount} bottomInset={bottomInset} leaveGuard={leaveGuard} backToChat={() => activate('chat')}

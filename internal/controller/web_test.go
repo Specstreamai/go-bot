@@ -14,6 +14,7 @@ func TestControllerServesWebRoutesAndLeavesAPIRoutesDistinct(t *testing.T) {
 	files := fstest.MapFS{
 		"index.html":     {Data: []byte("<!doctype html><title>Go Bot</title>")},
 		"assets/main.js": {Data: []byte("const page = 'Go Bot'")},
+		"theme-init.js":  {Data: []byte("document.documentElement.dataset.theme = 'light'")},
 	}
 	handler := (&Manager{}).HandlerWithWeb(WebOptions{Files: files})
 	for _, tc := range []struct {
@@ -32,6 +33,8 @@ func TestControllerServesWebRoutesAndLeavesAPIRoutesDistinct(t *testing.T) {
 		{"/chat/6c265cac-35e2-471a-80e1-45e066a909be", "GET", "text/html", "no-cache", 200},
 		{"/", "HEAD", "text/html", "no-cache", 200},
 		{"/assets/main.js", "GET", "javascript", "immutable", 200},
+		{"/theme-init.js", "GET", "javascript", "no-cache", 200},
+		{"/theme-init.js", "HEAD", "javascript", "no-cache", 200},
 		{"/assets/no.js", "GET", "text/plain", "", 404},
 		{"/chat/not-an-id", "GET", "text/plain", "", 404},
 		{"/v1/unknown", "GET", "text/plain", "no-store", 404},
@@ -50,64 +53,24 @@ func TestControllerServesWebRoutesAndLeavesAPIRoutesDistinct(t *testing.T) {
 	}
 }
 
-func TestWebDevOriginAndCrossOriginAPI(t *testing.T) {
-	for _, origin := range []string{"http://127.0.0.1:5173", "http://[::1]:5173", "http://localhost:5173", ""} {
-		if err := ValidateWebDevOrigin(origin); err != nil {
-			t.Errorf("valid origin %q: %v", origin, err)
-		}
-	}
-	for _, origin := range []string{"https://127.0.0.1:5173", "http://example.com:5173", "http://127.0.0.1", "http://127.0.0.1:5173/", "http://127.0.0.1:0"} {
-		if err := ValidateWebDevOrigin(origin); err == nil {
-			t.Errorf("invalid origin %q accepted", origin)
-		}
-	}
+func TestControllerAcceptsBrowserOriginsAndPreflights(t *testing.T) {
 	handler := (&Manager{}).Handler()
-	for _, r := range []*http.Request{
-		httptest.NewRequest("POST", "http://127.0.0.1:8080/v1/sessions", nil),
-		httptest.NewRequest("DELETE", "http://127.0.0.1:8080/v1/sessions/id", nil),
-	} {
-		r.Header.Set("Sec-Fetch-Site", "cross-site")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != http.StatusForbidden {
-			t.Errorf("foreign browser %s not rejected: %d", r.Method, w.Code)
-		}
-	}
-}
-
-func TestControllerBrowserOriginUsesRequestHostAndScheme(t *testing.T) {
-	const origin = "https://computer.tailnet.ts.net"
-	handler := (&Manager{}).HandlerWithWeb(WebOptions{DevOrigin: "http://localhost:5173"})
-	for _, test := range []struct {
-		name, host, origin, fetchSite, forwardedProto string
-		status                                        int
-	}{
-		{"mobile", "computer.tailnet.ts.net", "", "", "https", 204},
-		{"same origin browser", "computer.tailnet.ts.net:443", origin, "same-origin", "https", 204},
-		{"another domain", "controller.example.org", "https://controller.example.org", "same-origin", "https", 204},
-		{"direct HTTP domain", "lan.example.org:8080", "http://lan.example.org:8080", "same-origin", "", 204},
-		{"loopback", "localhost:8080", "http://localhost:8080", "same-origin", "", 204},
-		{"local development", "localhost:8080", "http://localhost:5173", "same-site", "", 204},
-		{"other host", "foreign.tailnet.ts.net", origin, "", "https", 403},
-		{"other port", "computer.tailnet.ts.net:8443", origin, "", "https", 403},
-		{"foreign origin", "computer.tailnet.ts.net", "https://foreign.tailnet.ts.net", "same-site", "https", 403},
-		{"http origin for https", "computer.tailnet.ts.net", "http://computer.tailnet.ts.net", "cross-site", "https", 403},
-		{"development origin for remote host", "computer.tailnet.ts.net", "http://localhost:5173", "cross-site", "https", 403},
-		{"cross site without origin", "computer.tailnet.ts.net", "", "cross-site", "https", 403},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodOptions, "http://127.0.0.1:8080/v1/sessions", nil)
-			r.Host = test.host
-			r.Header.Set("Origin", test.origin)
-			r.Header.Set("Sec-Fetch-Site", test.fetchSite)
-			r.Header.Set("X-Forwarded-Host", "computer.tailnet.ts.net")
-			r.Header.Set("X-Forwarded-Proto", test.forwardedProto)
+	for _, origin := range []string{"", "null", "http://localhost:5173", "https://other.example"} {
+		for _, method := range []string{http.MethodOptions, http.MethodPost, http.MethodDelete} {
+			r := httptest.NewRequest(method, "http://localhost:8080/v1/sessions", nil)
+			r.Header.Set("Origin", origin)
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+			r.Header.Set("Access-Control-Request-Headers", "authorization, x-user-id, x-test-header")
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
-			if w.Code != test.status {
-				t.Fatalf("got %d, want %d: %s", w.Code, test.status, w.Body)
+			want := http.StatusBadRequest // Normal account validation still runs.
+			if method == http.MethodOptions {
+				want = http.StatusNoContent
 			}
-		})
+			if w.Code != want || w.Header().Get("Access-Control-Allow-Origin") != "*" || w.Header().Get("Access-Control-Allow-Headers") != "authorization, x-user-id, x-test-header" {
+				t.Fatal(origin, method, w.Code, w.Header(), w.Body.String())
+			}
+		}
 	}
 }
 

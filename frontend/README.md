@@ -53,16 +53,16 @@ defaulting to `127.0.0.1:6379`. Run these commands from the repository root
 in separate terminals.
 
 ```sh
-go run ./cmd/controller serve --env-file .env --web-dev-origin http://127.0.0.1:5173
+go run ./cmd/controller serve --env-file .env
 npm --prefix frontend ci
 npm --prefix frontend run dev
 ```
 
 Open [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Vite proxies `/v1`
 to Controller on port 8080 and preserves the browser-facing Host, so local OAuth
-callbacks return through the same `/v1` proxy. Set the exact loopback origin in
-`--web-dev-origin` when changing the Vite port. The production UI uses the
-Controller's own origin.
+callbacks return through the same `/v1` proxy. Controller accepts browser API
+requests from any origin without a separate development-origin setting. The
+production UI uses the Controller's own origin.
 
 ```sh
 npm --prefix frontend test

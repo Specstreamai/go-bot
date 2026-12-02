@@ -23,13 +23,13 @@ func TestSpaceReadsUseCommonThresholdAndRetainCompleteJSON(t *testing.T) {
 	if err := os.MkdirAll(cwd, 0700); err != nil {
 		t.Fatal(err)
 	}
-	store, err := spaces.Open(filepath.Join(root, "spaces.sqlite"), root)
+	store, err := spaces.Open(filepath.Join(root, "spaces.sqlite"), filepath.Join(filepath.Dir(filepath.Join(root, "spaces.sqlite")), "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	small, _ := store.Create(t.Context(), "Small", "reader", "")
-	large, _ := store.Create(t.Context(), "Large", "reader", "")
+	small, _ := store.Create(t.Context(), "Small", "")
+	large, _ := store.Create(t.Context(), "Large", "")
 	smallJSON, _ := json.Marshal(map[string]any{"notes": []any{map[string]string{"text": strings.Repeat("s", 32<<10)}}})
 	notes := make([]map[string]string, 900)
 	for i := range notes {
@@ -92,7 +92,7 @@ func TestSpaceReadsUseCommonThresholdAndRetainCompleteJSON(t *testing.T) {
 		return modeldata.AssistantMessage{ToolCalls: []modeldata.ToolRequest{{ID: callID, Name: "space", Arguments: string(args)}}}, nil
 	})
 	claims := &sessionformat.ProcessClaims{}
-	factory := assembly.NativeFactory{Presets: newHostPresetRegistry(), PresetToolProviders: map[string]assembly.NativePresetToolProvider{"space": newSpaceToolProvider(store, "")}, Storage: executor.NativeFileStorage{Store: sessionformat.FileStore{Root: filepath.Join(root, "journals"), ProjectCWD: cwd, Claim: claims.Acquire}, SessionID: "reader"}, Builder: backgroundTestBuilder{root: root}, Model: model, Provider: "test", ModelID: "test", SystemPrompt: assembly.DefaultCoreSystemPrompt, Limits: agent.Limits{MaxSteps: 4, MaxToolCalls: 4, MaxModelCalls: 4}}
+	factory := assembly.NativeFactory{Presets: newHostPresetRegistry(), PresetToolProviders: map[string]assembly.NativePresetToolProvider{"space": newSpaceToolProvider(store)}, Storage: executor.NativeFileStorage{Store: sessionformat.FileStore{Root: filepath.Join(root, "journals"), ProjectCWD: cwd, Claim: claims.Acquire}, SessionID: "reader"}, Builder: backgroundTestBuilder{root: root}, Model: model, Provider: "test", ModelID: "test", SystemPrompt: assembly.DefaultCoreSystemPrompt, Limits: agent.Limits{MaxSteps: 4, MaxToolCalls: 4, MaxModelCalls: 4}}
 	live, err := factory.Activate(t.Context(), assembly.NativeRuntimeIdentity{UserID: "test", SessionID: "reader", Workspace: cwd, AgentPreset: agentpreset.Standard})
 	if err != nil {
 		t.Fatal(err)

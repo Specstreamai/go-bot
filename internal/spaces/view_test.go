@@ -9,14 +9,14 @@ import (
 
 func TestClientViewContainsRenderedUIAndJSONWithoutSource(t *testing.T) {
 	s, _ := testStore(t)
-	v, e := s.Create(t.Context(), "My trip", "chat", "travel")
+	v, e := s.Create(t.Context(), "My trip", "travel")
 	if e != nil {
 		t.Fatal(e)
 	}
 	if _, e = s.WriteData(t.Context(), v.ID, Data{Value: json.RawMessage(`{"note":"Passport"}`)}); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.Publish(t.Context(), v.ID, source, ""); e != nil {
+	if _, e = publishTestHTML(t, s, t.Context(), v.ID, "<h1>My trip</h1>"); e != nil {
 		t.Fatal(e)
 	}
 	get := func() View {

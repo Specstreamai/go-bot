@@ -103,7 +103,6 @@ export class MobileSpaceMedia implements SpaceMediaTransport {
     if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(file.uri)
   }
   async download(id: string, key: string) { const asset = await this.get(id, key); await this.save(this.url(id, key), key + '-' + asset.name) }
-  async exportBackup(id: string, key: string) { await this.save(this.api.profile.server + '/v1/spaces/' + encodeURIComponent(id) + '/backups/' + encodeURIComponent(key) + '/export', id + '-backup.zip') }
 }
 function Video({ uri }: { uri: string }) {
   const player = useVideoPlayer(uri)
