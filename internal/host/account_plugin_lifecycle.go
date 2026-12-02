@@ -51,7 +51,7 @@ func (m *hostPluginSettings) installLatest(ctx context.Context, name, id string,
 		defer cancel()
 		return errors.Join(cause, m.runtime.Suspend(cleanup), m.forget(cleanup, name))
 	}
-	entries, err := m.marketEntries(ctx, true)
+	entries, err := m.marketEntries(ctx)
 	if err != nil {
 		return fail(err)
 	}
@@ -80,7 +80,7 @@ func (m *hostPluginSettings) restore(ctx context.Context, bootstrap ...bool) err
 	defer m.mu.Unlock()
 	var failures []error
 	if len(bootstrap) > 0 && bootstrap[0] {
-		entries, err := m.marketEntries(ctx, false)
+		entries, err := m.marketEntries(ctx)
 		if err != nil {
 			return err
 		}

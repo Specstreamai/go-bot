@@ -104,11 +104,12 @@ if (fs.existsSync('/root/harness/qa-fail')) throw new Error('intentional recover
                               '--add-host', 'host.docker.internal:host-gateway', '-p', '127.0.0.1::8080',
                               '--mount', f'type=volume,source={volume},target=/root/harness',
                               '-e', 'HOST_ACCOUNT_ID=recovery-fixture', '-e', 'HOST_ID=' + uuid.uuid4().hex,
-                              '-e', 'HOST_API_TOKEN=' + token, '-e', 'HOST_DATA_MOUNTED=true', image)
+                              '-e', 'HOST_API_TOKEN=' + token, '-e', 'HOST_DATA_MOUNTED=true',
+                              '-e', 'GO_BOT_PLUGIN_CATALOG_URL=' + base + '/catalog.json', image)
             containers.append(current)
-            deliver_catalog()
+            wait_ready()
             wait_for(lambda: api('GET', ''), 60)
-        def deliver_catalog():
+        def wait_ready():
             nonlocal origin
             port = command('docker', 'port', current, '8080/tcp').rsplit(':', 1)[1]
             origin = 'http://127.0.0.1:' + port
@@ -117,13 +118,7 @@ if (fs.existsSync('/root/harness/qa-fail')) throw new Error('intentional recover
                 with urllib.request.urlopen(request, timeout=5) as response:
                     return response.status == 200
             wait_for(ready, 60)
-            # Model Controller's authenticated catalog delivery. The Host only
-            # downloads plugin archives/dependencies, never the market index.
-            request = urllib.request.Request(origin + '/internal/host/plugins/catalog',
-                                            data=json.dumps(catalog).encode(), method='PUT',
-                                            headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
-            with urllib.request.urlopen(request, timeout=10) as response:
-                assert response.status == 204
+
         def api(method, suffix, value=None):
             # Docker may allocate a different published port after restart.
             port = command('docker', 'port', current, '8080/tcp').rsplit(':', 1)[1]
@@ -184,7 +179,7 @@ if (fs.existsSync('/root/harness/qa-fail')) throw new Error('intentional recover
             report['replacementRestoresEnabledAndDisabledPlugins'] = True
             calls = execute('cat', '/root/harness/qa-install-calls')
             command('docker', 'restart', current)
-            deliver_catalog()
+            wait_ready()
             wait_for(recovered)
             assert execute('cat', '/root/harness/qa-install-calls') == calls, 'healthy restart installed again'
             print('Image replacement and healthy restart passed', flush=True)
@@ -196,7 +191,7 @@ if (fs.existsSync('/root/harness/qa-fail')) throw new Error('intentional recover
             assert not record()
             calls = execute('cat', '/root/harness/qa-install-calls')
             command('docker', 'restart', current)
-            deliver_catalog()
+            wait_ready()
             wait_for(lambda: settled())
             assert not record()
             assert execute('cat', '/root/harness/qa-install-calls') == calls, 'failed recovery retried after restart'

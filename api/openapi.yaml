@@ -809,18 +809,29 @@ paths:
         '400':
           description: Invalid or oversized object
   /assets/plugins/{pluginId}/{file}:
+    parameters:
+      - {name: pluginId, in: path, required: true, schema: {type: string}}
+      - {name: file, in: path, required: true, schema: {type: string}}
+      - {name: userId, in: query, schema: {type: string}, description: Account routing identifier for native image/video elements; alternatively provide X-User-ID. Conflicting values are rejected.}
+      - {name: v, in: query, schema: {type: string}, description: Reviewed plugin release version.}
     get:
-      summary: Read a catalog plugin image declared in plugin.json
-      parameters:
-        - {name: pluginId, in: path, required: true, schema: {type: string}}
-        - {name: file, in: path, required: true, schema: {type: string}}
+      summary: Read a declared plugin resource through the account Host
       responses:
         '200':
-          description: Public plugin image; no running Host is required
+          description: Declared resource from a running Host, available before plugin installation
           content:
             image/png:
               schema: {type: string, format: binary}
-        '404': {description: Image not found}
+        '206': {description: Partial resource bytes}
+        '304': {description: Resource not modified}
+        '400': {description: Missing, invalid or conflicting account routing}
+        '404': {description: Resource or account not found}
+        '503': {description: Host or initial catalog unavailable}
+    head:
+      summary: Read resource headers through the running account Host; uses the same routing parameters as GET
+      responses:
+        '200': {description: Resource headers without a body}
+        '206': {description: Partial resource headers without a body}
   /v1/host/extensions/authorization:
     parameters:
     - $ref: '#/components/parameters/AccountName'
@@ -3618,7 +3629,7 @@ components:
       additionalProperties: false
       required: [pluginId]
       properties:
-        pluginId: {type: string, description: Stable ID from the Controller's built-in reviewed catalog.}
+        pluginId: {type: string, description: Stable ID from the Host's cached reviewed catalog.}
     PluginLocalized:
       type: object
       required: [en, zh-CN]

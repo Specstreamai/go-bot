@@ -11,20 +11,22 @@ import (
 	"time"
 )
 
-// Remote is a bounded, process-local cache of public release metadata. It
-// owns no user settings and does not run a background refresh loop.
+// Remote is the Host's in-memory release directory. Only Run/Refresh fetch
+// upstream; reads, installation and client refreshes use the current snapshot.
 type Remote struct {
-	URL     string
-	Client  *http.Client
-	TTL     time.Duration
-	mu      sync.Mutex
-	entries []Entry
-	etag    string
-	checked time.Time
+	URL       string
+	Client    *http.Client
+	Interval  time.Duration
+	refreshMu sync.Mutex
+	mu        sync.RWMutex
+	entries   []Entry
+	etag      string
+	ready     chan struct{}
+	once      sync.Once
 }
 
 func NewRemote(url string) *Remote {
-	return &Remote{URL: url, TTL: 5 * time.Minute, Client: &http.Client{Timeout: 10 * time.Second}}
+	return &Remote{URL: url, Interval: 5 * time.Minute, Client: &http.Client{Timeout: 10 * time.Second}, ready: make(chan struct{})}
 }
 func cloneEntries(entries []Entry) []Entry {
 	if entries == nil {
@@ -36,65 +38,96 @@ func cloneEntries(entries []Entry) []Entry {
 	return copy
 }
 
-// Entries returns the last valid snapshot on a transient failure. A first
-// failed fetch is an error, not an empty market. Invalid content never replaces
-// a known-good catalog, including when a caller explicitly requests refresh.
-func (s *Remote) Entries(ctx context.Context, force bool) ([]Entry, error) {
-	return s.entriesWithFallback(ctx, force, true)
-}
-
-// FreshEntries never labels a stale cached snapshot as the latest installation target.
-func (s *Remote) FreshEntries(ctx context.Context) ([]Entry, error) {
-	return s.entriesWithFallback(ctx, true, false)
-}
-
-func (s *Remote) entriesWithFallback(ctx context.Context, force, fallback bool) ([]Entry, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !force && s.entries != nil && time.Since(s.checked) < s.TTL {
-		return cloneEntries(s.entries), nil
+// Entries is a detached read of the current snapshot, without upstream I/O.
+func (s *Remote) Entries(ctx context.Context) ([]Entry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.entries == nil {
+		return nil, errors.New("plugin_catalog_unavailable")
+	}
+	return cloneEntries(s.entries), nil
+}
+func (s *Remote) Wait(ctx context.Context) error {
+	select {
+	case <-s.ready:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Refresh replaces only a validated directory. Slow/failed upstream requests
+// never block readers or discard the last known-good snapshot.
+func (s *Remote) Refresh(ctx context.Context) error {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL, nil)
-	if err == nil {
-		request.Header.Set("Accept", "application/json")
-		if force {
-			request.Header.Set("Cache-Control", "no-cache")
-		}
-		if s.etag != "" {
-			request.Header.Set("If-None-Match", s.etag)
-		}
-		var response *http.Response
-		response, err = s.Client.Do(request)
-		if err == nil {
-			defer response.Body.Close()
-			switch {
-			case response.StatusCode == http.StatusNotModified && s.entries != nil:
-				s.checked = time.Now()
-				return cloneEntries(s.entries), nil
-			case response.StatusCode == http.StatusOK:
-				var data []byte
-				data, err = io.ReadAll(io.LimitReader(response.Body, (4<<20)+1))
-				if err == nil && len(data) > 4<<20 {
-					err = errors.New("plugin catalog exceeds 4 MiB")
-				}
-				var entries []Entry
-				if err == nil {
-					entries, err = Parse(data)
-				}
-				if err == nil {
-					s.entries, s.etag, s.checked = entries, response.Header.Get("ETag"), time.Now()
-					return cloneEntries(entries), nil
-				}
-			default:
-				err = fmt.Errorf("plugin catalog returned HTTP %d", response.StatusCode)
-			}
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Cache-Control", "no-cache")
+	s.mu.RLock()
+	etag, present := s.etag, s.entries != nil
+	s.mu.RUnlock()
+	if etag != "" {
+		request.Header.Set("If-None-Match", etag)
+	}
+	response, err := s.Client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotModified && present {
+		return nil
+	}
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("plugin catalog returned HTTP %d", response.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, (4<<20)+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > 4<<20 {
+		return errors.New("plugin catalog exceeds 4 MiB")
+	}
+	entries, err := Parse(data)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.entries, s.etag = entries, response.Header.Get("ETag")
+	s.mu.Unlock()
+	s.once.Do(func() { close(s.ready) })
+	return nil
+}
+
+// Run fetches immediately and periodically, independently of client traffic.
+// The callback receives failures for logging, including the first failed fetch.
+func (s *Remote) Run(ctx context.Context, onError func(error)) {
+	refresh := func() {
+		if err := s.Refresh(ctx); err != nil && ctx.Err() == nil && onError != nil {
+			onError(err)
 		}
 	}
-	if fallback && s.entries != nil {
-		s.checked = time.Now()
-		return cloneEntries(s.entries), nil
+	refresh()
+	interval := s.Interval
+	if interval <= 0 {
+		interval = 5 * time.Minute
 	}
-	return nil, fmt.Errorf("plugin_catalog_unavailable: %w", err)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			refresh()
+		}
+	}
 }

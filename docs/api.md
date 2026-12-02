@@ -186,8 +186,8 @@ configuration or background retry is used.
 
 | Method/path | Purpose |
 | --- | --- |
-| GET /assets/plugins/{pluginId}/{file} | Proxy a declared versioned icon/tutorial asset; supports HEAD and video Range |
-| GET /v1/settings/plugins?refresh=true | Reviewed catalog, user package selections, actual Host state |
+| GET /assets/plugins/{pluginId}/{file}?userId={account} | Route to the running Host and proxy a declared versioned icon/tutorial asset; supports HEAD and video Range |
+| GET /v1/settings/plugins | Host-cached reviewed catalog, user package selections, actual Host state |
 | POST /v1/settings/plugins/packages | Install `{pluginId}`, including declared CLI dependencies; disabled initially |
 | PUT /v1/settings/plugins/packages/{name} | Set `{enabled}` for one installed plugin |
 | POST /v1/settings/plugins/packages/{name}/update | Explicit update or reinstall from the reviewed `{pluginId}` |
@@ -196,8 +196,13 @@ configuration or background retry is used.
 
 The public catalog and first-party business packages are published independently in
 [go-bot-plugins](https://github.com/xyc999-ai/go-bot-plugins). No business package is
-shipped with the Host. The Controller caches the catalog for five minutes;
-`refresh=true` requests revalidation and transient failures retain the last valid snapshot.
+shipped with the Host. Each Host fetches the directory immediately on startup and
+revalidates every five minutes with ETag. Controller only routes requests. Client
+refresh (including legacy `refresh=true`) reads the current Host snapshot and
+runtime state; it never fetches the upstream directory. A failed scheduled fetch
+retains the last valid snapshot; before the first successful fetch, the market
+returns `plugin_catalog_unavailable`. The market and its resources require a
+running Host. New releases appear after a scheduled fetch and client reload.
 Reviewed sources may be exact npm versions, pinned Git commits or versioned HTTPS archives. Clients cannot submit source URLs, directories or arbitrary
 business config. Catalog maintainers must retain selected versions for supported
 releases; users explicitly update to a new version.

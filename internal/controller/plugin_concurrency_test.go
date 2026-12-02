@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"go-bot/extensions/catalog"
 	"go-bot/internal/config"
 	"go-bot/plugin"
 )
@@ -42,7 +41,6 @@ func TestSlowPluginInstallDoesNotBlockAccountRequests(t *testing.T) {
 	defer unblock()
 	store := &memoryStore{records: map[string]Account{"alice": {DesiredState: running, HostID: "fixture", HostEndpoint: host.URL, HostToken: "fixture"}}}
 	manager := New(config.Default(), nil, store)
-	manager.pluginCatalog = []catalog.Entry{{CatalogEntry: plugin.CatalogEntry{ID: "fixture", Package: "fixture", Version: "1.0.0"}, Source: plugin.Source{Type: "registry", Spec: "fixture@1.0.0"}}}
 	request := func(method, path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set(UserHeader, "alice")

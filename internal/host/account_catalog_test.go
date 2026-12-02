@@ -19,14 +19,16 @@ func testPluginCatalog() []catalog.Entry {
 	return entries
 }
 
-func TestControllerCatalogUpdatePreservesSelectedReleases(t *testing.T) {
+func TestHostScheduledCatalogPreservesSelectedReleases(t *testing.T) {
 	account, _ := hostTestAccount(t)
 	entries := testPluginCatalog()
-	market := catalog.NewSnapshot()
-	deliver := func(entries []catalog.Entry) {
-		t.Helper()
-		data, _ := json.Marshal(entries)
-		if err := market.Replace(data); err != nil {
+	market := catalog.NewRemote("")
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode(entries) }))
+	defer upstream.Close()
+	market.URL = upstream.URL
+	deliver := func(next []catalog.Entry) {
+		entries = next
+		if err := market.Refresh(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -66,7 +68,7 @@ func TestControllerCatalogUpdatePreservesSelectedReleases(t *testing.T) {
 	deliver(append(entries, next, added))
 	view := get("/v1/settings/plugins?refresh=true")
 	if len(view.Catalog) != 3 || view.Catalog[0].Version != "0.2.0" || view.Catalog[2].ID != "mail" {
-		t.Fatal("Controller delivery did not update the Host market view", view)
+		t.Fatal("Host directory refresh did not update the Host market view", view)
 	}
 	resolved, err := manager.resolvePlugins(t.Context(), view.Settings)
 	if err != nil {
@@ -76,7 +78,7 @@ func TestControllerCatalogUpdatePreservesSelectedReleases(t *testing.T) {
 		t.Fatal("refresh changed the installed selection or its exact download source", resolved)
 	}
 	for _, entry := range view.Catalog {
-		if entry.Icon != pluginAssetURL(catalog.AssetPrefix+entry.ID+"/icon.png", entry.Version) {
+		if entry.Icon != pluginAssetURL(catalog.AssetPrefix+entry.ID+"/icon.png", entry.Version, account.Snapshot().Profile.UserID) {
 			t.Fatal("display assets did not retain their release version", entry)
 		}
 	}

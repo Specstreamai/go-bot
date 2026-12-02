@@ -21,14 +21,31 @@ HOST_FIELDS = {"desiredState", "hostId", "hostToken", "hostEndpoint"}
 SETTINGS_FIELDS = {"profile", "mainSessionId", "models", "sessionModels", "webSearch", "imageGeneration", "proactive"}
 
 
-class EmptyPluginCatalog(BaseHTTPRequestHandler):
+class SmokePluginCatalog(BaseHTTPRequestHandler):
     """Keep lifecycle/settings smoke independent of public plugin downloads."""
 
+    requests = 0
+    request_lock = threading.Lock()
+
     def do_GET(self):
+        if self.path == '/icon.svg':
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
+            self.end_headers()
+            self.wfile.write(b'<svg xmlns="http://www.w3.org/2000/svg"/>')
+            return
+        with self.request_lock:
+            type(self).requests += 1
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
-        self.wfile.write(b"[]")
+        self.wfile.write(json.dumps([{
+            "pluginId": "smoke", "package": "@fixture/smoke", "name": "Smoke fixture", "version": "1.0.0",
+            "description": {"en": "Fixture", "zh-CN": "测试"}, "maintainer": "Fixture", "license": "MIT",
+            "icon": "/assets/plugins/smoke/icon.svg",
+            "assetBase": f"http://host.docker.internal:{self.server.server_port}/",
+            "source": {"type": "registry", "spec": "@fixture/smoke@1.0.0"}
+        }]).encode())
 
     def log_message(self, *_):
         pass
@@ -83,7 +100,7 @@ def main():
                         "ALIBABA_CLOUD_ACCESS_KEY_SECRET=literal$not_interpolated #fixture=1\n")
         profile.write_text(profile_text)
         profile.chmod(0o600)
-        market = ThreadingHTTPServer(("0.0.0.0", 0), EmptyPluginCatalog)
+        market = ThreadingHTTPServer(("0.0.0.0", 0), SmokePluginCatalog)
         threading.Thread(target=market.serve_forever, daemon=True).start()
         controller_image = os.environ.get("HARNESS_TEST_CONTROLLER_IMAGE", "ghcr.io/xyc999-ai/go-bot-controller:latest")
         controller_command = ["serve", "--env-file", "/config/deployment.env", "--config", "/runtime.yaml",
@@ -158,10 +175,15 @@ def main():
                 initial = account_settings(account)
                 assert initial["profile"] == {"userId": account}
                 assert initial["mainSessionId"] == main_sessions[account]
-                # A new Host receives its catalog through Controller, including
-                # explicit market refreshes; it has no upstream index URL.
+                # Each Host owns its catalog. Client refresh reads the cached
+                # directory and actual status through the Controller proxy.
+                wait_for(lambda: call("GET", "/v1/settings/plugins", account)["catalog"])
                 market_view = call("GET", "/v1/settings/plugins?refresh=true", account)
-                assert market_view["catalog"] == []
+                assert market_view["catalog"][0]["pluginId"] == "smoke"
+                icon = market_view["catalog"][0]["icon"]
+                assert "userId=" + account in icon
+                with urllib.request.urlopen(BASE + icon, timeout=10) as response:
+                    assert response.status == 200 and b"<svg" in response.read()
                 port = run("docker", "port", names[account], "8080/tcp").rsplit(":", 1)[-1]
                 saved = record(account)
                 assert saved["hostEndpoint"] == f"http://host.docker.internal:{port}"
@@ -185,6 +207,12 @@ def main():
                 assert credentials(account)[saved_endpoint["credentialKey"]] == {"kind": "api-key", "key": model["apiKey"]}
                 assert persisted["sessionModels"] == {sessions[account]: selection["selection"]}
                 record(account)
+            before_refresh = SmokePluginCatalog.requests
+            assert before_refresh == 2, "Controller fetched a directory or Hosts shared a cache"
+            for account in (alice, bob):
+                for _ in range(3):
+                    call("GET", "/v1/settings/plugins?refresh=true", account)
+            assert SmokePluginCatalog.requests == before_refresh, "client refresh fetched upstream"
             assert sessions[alice] != sessions[bob]
             call("GET", f"/v1/sessions/{sessions[alice]}", bob, expected=404)
             search = {"provider": "deepseek", "apiKey": "fixture-search"}

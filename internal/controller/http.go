@@ -77,7 +77,7 @@ func (m *Manager) HandlerWithWeb(web WebOptions) http.Handler {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		if m.servePluginAsset(w, r) {
+		if m.forwardPluginAsset(w, r) {
 			return
 		}
 		if serveWeb(w, r, web.Files) {
@@ -265,13 +265,6 @@ func (m *Manager) forward(w http.ResponseWriter, r *http.Request, id string) {
 	record, err := m.Store.Get(r.Context(), id)
 	if err == nil && (record.DesiredState != running || record.HostEndpoint == "" || record.HostID == "") {
 		err = errHostUnavailable
-	}
-	if err == nil && pluginMarketRequest(r) {
-		if syncErr := m.syncPluginCatalog(r.Context(), record, refreshPluginMarket(r)); syncErr != nil {
-			lock.Unlock()
-			httpError(w, http.StatusServiceUnavailable, syncErr.Error())
-			return
-		}
 	}
 
 	lock.Unlock()
