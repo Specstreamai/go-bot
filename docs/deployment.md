@@ -26,6 +26,11 @@ embedded Web UI are built from `build/Dockerfile.controller`. Both have AMD64 an
 ARM64 variants selected automatically by Docker. Redis uses `redis:8-alpine`.
 [Host Dockerfile](../build/Dockerfile.host) · [Controller Dockerfile](../build/Dockerfile.controller) · [Compose](../compose.yaml)
 
+New Docker Hosts have a limit of 4 CPUs and 8 GiB of memory. ECI Hosts default
+to the same allocation; override `runtime.eci.cpu` and `runtime.eci.memory_gib`
+in the optional tuning YAML when needed. Existing Docker containers retain
+their resource limits until explicitly updated or replaced.
+
 ### Source checkout
 
 The repository launcher is independent of install.sh. First explicitly pull

@@ -132,7 +132,7 @@ func Default() Config {
 		Runtime: Runtime{
 			Provider: "docker", Image: DefaultHostImage, StartTimeout: 5 * time.Minute,
 			Docker: Docker{EndpointHost: "127.0.0.1"},
-			ECI:    ECI{Region: "cn-hangzhou", CPU: 2, MemoryGiB: 4},
+			ECI:    ECI{Region: "cn-hangzhou", CPU: 4, MemoryGiB: 8},
 		},
 		Storage: Storage{Type: "container"}, Schedule: defaultSchedule(),
 	}
