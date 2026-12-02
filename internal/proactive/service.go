@@ -57,12 +57,13 @@ type Completed struct {
 // Hooks bind Host assembly and durable message admission to the scheduler.
 // There is deliberately no step executor, tool dispatcher or child manager.
 type Hooks struct {
-	Prepare    func(context.Context, State) error
-	Collect    func(context.Context, State) error
-	Execute    func(context.Context, State, WakeReason) (Completed, error)
-	Recover    func(context.Context, State) (*Completed, error)
-	ReadResult func(context.Context, State, uint64) (Completed, error)
-	Deliver    func(context.Context, State, Completed, string) error
+	Prepare      func(context.Context, State) error
+	Collect      func(context.Context, State) error
+	Execute      func(context.Context, State, WakeReason) (Completed, error)
+	Recover      func(context.Context, State) (*Completed, error)
+	ReadResult   func(context.Context, State, uint64) (Completed, error)
+	Deliver      func(context.Context, State, Completed, string) error
+	AcceptPlugin func(context.Context, State, PluginEvent) error
 }
 
 type Service struct {
@@ -78,7 +79,8 @@ type Service struct {
 	running       bool
 	driving       bool
 	cancel        context.CancelFunc
-	changeVersion uint64 // process-local collection boundary, not an event queue
+	changeVersion uint64        // process-local collection boundary, not an event queue
+	pendingEvents []PluginEvent // bounded runtime-only handoff to the ordinary inbox
 }
 
 func NewService(storage Storage, hooks Hooks) (*Service, error) {
@@ -132,6 +134,7 @@ func (s *Service) Configure(enabled bool, main string) error {
 	s.enabled = enabled
 	if !enabled {
 		s.enablePending = false
+		s.pendingEvents = nil
 	}
 	if !enabled && s.cancel != nil {
 		s.cancel()
@@ -154,6 +157,35 @@ func (s *Service) Changed() error {
 	err := s.storage.Save(s.state)
 	s.signal()
 	return err
+}
+
+// Notify offers a run immediately, independently of conversation quiet/minimum
+// intervals. It never enters a live Agent or interrupts an executing turn.
+func (s *Service) Notify(event PluginEvent) (EventReceipt, error) {
+	if err := event.EventInput.Validate(); err != nil {
+		return EventReceipt{}, err
+	}
+	if event.Source.Kind != "plugin" || event.Source.PluginID == "" || event.Source.InstanceID == "" {
+		return EventReceipt{}, errors.New("plugin event requires a Host-owned source")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.enabled {
+		return EventReceipt{Reason: "disabled"}, nil
+	}
+	if s.state.MainSessionID == "" || s.hooks.AcceptPlugin == nil {
+		return EventReceipt{Reason: "not-ready"}, nil
+	}
+	if len(s.pendingEvents) >= 64 {
+		return EventReceipt{Reason: "queue-full"}, nil
+	}
+	event.Data = append(json.RawMessage(nil), event.Data...)
+	event.ReceivedAt = s.now().UTC().Format(time.RFC3339Nano)
+	event.MessageID = uuid.NewString()
+	s.pendingEvents = append(s.pendingEvents, event)
+	s.state.LastError = ""
+	s.signal()
+	return EventReceipt{Accepted: true}, nil
 }
 
 // ModelChanged allows a previously unavailable or invalid model to resume.
@@ -277,6 +309,11 @@ func (s *Service) runOnce(ctx context.Context, reason WakeReason) error {
 	s.enablePending = false
 	s.state.LastRunStartedAt, s.state.LastError = s.now().UnixMilli(), ""
 	state := s.snapshotLocked()
+	var event *PluginEvent
+	if len(s.pendingEvents) > 0 {
+		copy := s.pendingEvents[0]
+		event = &copy
+	}
 	err := s.storage.Save(s.state)
 	s.mu.Unlock()
 	defer func() {
@@ -305,6 +342,16 @@ func (s *Service) runOnce(ctx context.Context, reason WakeReason) error {
 	s.mu.Unlock()
 	if err != nil {
 		return err
+	}
+	if event != nil {
+		if err := s.hooks.AcceptPlugin(ctx, state, *event); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		if len(s.pendingEvents) > 0 && s.pendingEvents[0].MessageID == event.MessageID {
+			s.pendingEvents = s.pendingEvents[1:]
+		}
+		s.mu.Unlock()
 	}
 	completed, err := s.hooks.Execute(ctx, state, reason)
 	if err != nil {
@@ -345,7 +392,7 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 	for ctx.Err() == nil {
 		s.mu.Lock()
-		state, enabled, enablePending := s.snapshotLocked(), s.enabled, s.enablePending
+		state, enabled, enablePending, pendingEvent := s.snapshotLocked(), s.enabled, s.enablePending, len(s.pendingEvents) > 0
 		s.mu.Unlock()
 		if !enabled || state.MainSessionID == "" {
 			select {
@@ -382,6 +429,8 @@ func (s *Service) Run(ctx context.Context) error {
 			at, reason = s.now(), EnabledWake
 		} else if state.LastError == "" {
 			switch {
+			case pendingEvent:
+				at, reason = s.now(), PluginWake
 			case state.LastRunStartedAt > state.LastCompletedAt:
 				at, reason = s.now(), RecoverWake
 			case state.NextCheck == nil:

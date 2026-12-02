@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"go-bot/internal/credentials"
+	"go-bot/internal/proactive"
 	"go-bot/plugin"
 )
 
@@ -35,6 +36,7 @@ type hostBridge struct {
 	applyMu       sync.Mutex
 	mu            sync.RWMutex
 	registrations map[string]*hostContribution
+	instances     map[string]hostPluginInstance
 	sequence      uint64
 	invocations   sync.Map
 	notifications hostNotifications
@@ -344,6 +346,14 @@ func (r *hostBridge) Apply(ctx context.Context, instances []hostPluginInstance) 
 		}
 		ids[instance.ID] = true
 	}
+	r.mu.Lock()
+	r.instances = make(map[string]hostPluginInstance, len(instances))
+	for _, instance := range instances {
+		if instance.Enabled {
+			r.instances[instance.ID] = instance
+		}
+	}
+	r.mu.Unlock()
 	var response struct {
 		Instances []map[string]any `json:"instances"`
 	}
@@ -422,6 +432,33 @@ func (r *hostBridge) invokeHost(ctx context.Context, raw json.RawMessage) (any, 
 			return nil, failure("UNAVAILABLE", "The information change could not be recorded")
 		}
 		return nil, nil
+	}
+	if input.Service == "proactive" && input.Method == "notify" {
+		var event proactive.EventInput
+		decoder := json.NewDecoder(strings.NewReader(string(input.Input)))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&event); err != nil {
+			return nil, failure("INVALID_ARGUMENT", "Expected plugin event type, occurredAt and data only")
+		}
+		if err := event.Validate(); err != nil {
+			return nil, failure("INVALID_ARGUMENT", err.Error())
+		}
+		r.mu.RLock()
+		instance, found := r.instances[input.Owner]
+		r.mu.RUnlock()
+		if !found {
+			return nil, failure("UNAVAILABLE", "The plugin instance is not enabled")
+		}
+		if r.config.ProactiveNotify == nil {
+			return nil, failure("UNAVAILABLE", "Plugin event admission is not configured")
+		}
+		result, err := r.config.ProactiveNotify(proactive.PluginEvent{EventInput: event, Source: proactive.PluginSource{
+			Kind: "plugin", InstanceID: input.Owner, PluginID: strings.TrimPrefix(instance.Package, "@go-bot/plugin-"),
+		}})
+		if err != nil {
+			return nil, failure("UNAVAILABLE", "The plugin event could not be admitted")
+		}
+		return result, nil
 	}
 	if input.Service == "approvals" && input.Method == "request" {
 		return r.approvalCall(ctx, input.Owner, input.Invocation, input.Input)

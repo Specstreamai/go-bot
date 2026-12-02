@@ -166,6 +166,12 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 					return background.changed()
 				}
 				return errors.New("proactive service is not ready")
+			},
+			ProactiveNotify: func(event proactive.PluginEvent) (proactive.EventReceipt, error) {
+				if background := backgroundRef.Load(); background != nil {
+					return background.service.Notify(event)
+				}
+				return proactive.EventReceipt{Reason: "not-ready"}, nil
 			}},
 		PackageMain: "/usr/share/go-bot/cordis/src/package-main.mjs", Changed: capabilitiesChanged,
 	})

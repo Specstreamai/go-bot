@@ -501,7 +501,7 @@ func validateV4RawAdmission(fields map[string]json.RawMessage, eventType string)
 		if eventType != "developer/message" && bytes.Equal(message["role"], []byte(`"developer"`)) {
 			return errors.New("developer role requires developer/message")
 		}
-		if source, err := objectValue(message["source"]); err == nil && bytes.Equal(source["kind"], []byte(`"plugin"`)) {
+		if source, err := objectValue(message["source"]); err == nil && bytes.Equal(source["kind"], []byte(`"plugin"`)) && !validPluginEventSource(source, message["role"]) {
 			return errors.New("v4 message rejects retired plugin source")
 		}
 		if err := validateToolChanges(message["content"], eventType == "developer/message"); err != nil {

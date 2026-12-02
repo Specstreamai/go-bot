@@ -69,6 +69,10 @@ func newBackgroundService(root string, native *hostruntime.NativeHost, models *h
 	b := &backgroundService{root: root, native: native, models: models, history: history, store: store, build: build}
 	service, err := proactive.NewService(proactive.FileStorage{Path: filepath.Join(root, ".dsh", "storages", "proactive.json")}, proactive.Hooks{
 		Prepare: b.prepare, Collect: b.collect, Execute: b.execute, Recover: b.recover, ReadResult: b.readResult, Deliver: b.deliver,
+		AcceptPlugin: func(ctx context.Context, _ proactive.State, event proactive.PluginEvent) error {
+			_, err := b.live.Agent.AcceptMessage(ctx, event.Message())
+			return err
+		},
 	})
 	b.service = service
 	return b, err

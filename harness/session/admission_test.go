@@ -25,6 +25,8 @@ func TestV4RowAdmissionRejectsRetiredFieldsAndSources(t *testing.T) {
 		"empty adapter defaults":  surfaceEvent("request/header", 0, `{"header":{"config":{"provider":"mock","model":"mock"},"adapterDefaults":{ }},"reason":"initial"}`, "", ""),
 		"invalid defer loading":   surfaceEvent("request/header", 0, `{"header":{"config":{"provider":"mock","model":"mock"},"tools":[{"name":"readfile","deferLoading":false}]},"reason":"initial"}`, "", ""),
 		"plugin source":           surfaceEvent("user/message", 0, `{"id":"u","role":"user","source":{"kind":"plugin","plugin":"legacy"},"content":[]}`, `"append"`, ""),
+		"plugin system source":    surfaceEvent("system/message", 0, `{"turn":1,"step":1,"message":{"id":"s","role":"system","source":{"kind":"plugin","pluginId":"github","instanceId":"work"},"content":[]}}`, `"append"`, ""),
+		"plugin missing identity": surfaceEvent("user/message", 0, `{"id":"u","role":"user","source":{"kind":"plugin","pluginId":"github"},"content":[]}`, `"append"`, ""),
 		"developer role in user":  surfaceEvent("user/message", 0, `{"id":"u","role":"developer","source":{"kind":"user"},"content":[]}`, `"append"`, ""),
 		"developer block in user": surfaceEvent("user/message", 0, `{"id":"u","role":"user","source":{"kind":"user"},"content":[{"type":"tool-addition","toolName":"readfile"}]}`, `"append"`, ""),
 		"retired result wrapper":  surfaceEvent("tool/result", 0, `{"turn":1,"step":1,"message":{"id":"r","role":"tool","source":{"kind":"tool","callId":"c"},"toolCallId":"c","content":[{"type":"tool-result","toolCallId":"c","content":[]}]}}`, `"append"`, ""),

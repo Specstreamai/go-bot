@@ -78,10 +78,23 @@ export interface QuestionRequest {
 }
 export interface QuestionAnswer { answers: { id: string; selected: string[]; custom?: string }[] }
 export type ApprovalOutcome = 'allowed' | 'rejected' | 'cancelled' | 'unavailable'
+export interface PluginEvent {
+  type: string
+  occurredAt?: string
+  data: { [key: string]: JSONValue }
+}
+export interface PluginEventReceipt { accepted: boolean; reason?: 'disabled' | 'not-ready' | 'queue-full' }
 export interface Host {
   /** Signal that this plugin has new external information. Contents remain in
    * the plugin's source and are read later; this never forces a turn now. */
-  proactive: { changed(): Promise<void> }
+  proactive: {
+    /** Legacy windowed signal; use notify for external business events. */
+    changed(): Promise<void>
+    /** Admit structured facts to the background research Agent, without the
+     * conversation quiet/minimum interval. Host adds the plugin source.
+     * Acceptance does not mean research or user delivery has completed. */
+    notify(event: PluginEvent): Promise<PluginEventReceipt>
+  }
   info(): Promise<{ userId: string; hostId: string; dataRoot: string; instanceId: string; apiVersion: '1' }>
   tools: { register(definition: ToolDefinition): Promise<Registration> }
   skills: {

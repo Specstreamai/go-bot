@@ -183,6 +183,63 @@ func waitBackground(t *testing.T, check func() bool) {
 	}
 }
 
+func TestBackgroundPluginFactsUseOrdinaryInputWithoutConversationWindow(t *testing.T) {
+	var calls atomic.Int64
+	requests := make(chan string, 3)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		requests <- string(body)
+		count := calls.Add(1)
+		args, _ := json.Marshal(proactive.Result{WorkSummary: "Checked the supplied facts.", NextCheck: proactive.Check{At: time.Now().Add(24 * time.Hour).Format(time.RFC3339Nano), Reason: "Later"}})
+		payload, _ := json.Marshal(map[string]any{"type": "response.completed", "response": map[string]any{"id": uuid.NewString(), "status": "completed", "output": []any{map[string]any{"type": "function_call", "id": fmt.Sprint("out-", count), "call_id": fmt.Sprint("call-", count), "name": "structured_output", "arguments": string(args)}}}})
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "event: response.completed\ndata: %s\n\n", payload)
+	}))
+	defer backend.Close()
+	main := uuid.NewString()
+	f := newBackgroundFixture(t, t.TempDir(), main, backend.URL)
+	if err := f.b.service.Configure(true, main); err != nil {
+		t.Fatal(err)
+	}
+	waitBackground(t, func() bool { return f.b.service.Snapshot().ResultTurn == 1 })
+	<-requests
+	event := proactive.PluginEvent{EventInput: proactive.EventInput{Type: "review", Data: json.RawMessage(`{"pullRequest":123,"reviewState":"changes_requested"}`)}, Source: proactive.PluginSource{Kind: "plugin", PluginID: "github", InstanceID: "work"}}
+	if receipt, err := f.b.service.Notify(event); err != nil || !receipt.Accepted {
+		t.Fatalf("admit: %+v %v", receipt, err)
+	}
+	waitBackground(t, func() bool { state := f.b.service.Snapshot(); return state.ResultTurn == 2 || state.LastError != "" })
+	if state := f.b.service.Snapshot(); state.ResultTurn != 2 {
+		t.Fatalf("plugin research failed: %+v", state)
+	}
+	request := <-requests
+	if !strings.Contains(request, "pullRequest") || !strings.Contains(request, "github") {
+		t.Fatal("model did not receive plugin facts and source")
+	}
+	artifact, err := f.b.artifact(f.ctx, f.b.service.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, event := range artifact.Events {
+		if event.Type != "user/message" {
+			continue
+		}
+		var message struct {
+			Role   string
+			Source proactive.PluginSource
+		}
+		if json.Unmarshal(event.Data, &message) == nil && message.Source.Kind == "plugin" {
+			count++
+			if message.Role != "user" || message.Source.PluginID != "github" || message.Source.InstanceID != "work" {
+				t.Fatalf("wrong plugin message: %s", event.Data)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("plugin facts were not admitted exactly once: %d", count)
+	}
+}
+
 func TestBackgroundPresetCanSaveResearchWithoutPresentingOrNotifyingMain(t *testing.T) {
 	var calls atomic.Int64
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

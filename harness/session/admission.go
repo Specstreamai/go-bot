@@ -164,7 +164,7 @@ func validateDeclaredMessages(event Event, data map[string]json.RawMessage) erro
 			return errors.New("v4 message requires producer-owned source")
 		}
 		kind, err := requiredString(source["kind"])
-		if err != nil || kind == "plugin" {
+		if err != nil || kind == "plugin" && !validPluginEventSource(source, message["role"]) {
 			return errors.New("v4 message requires producer-owned source kind")
 		}
 		if event.Type == "developer/message" {
@@ -179,6 +179,28 @@ func validateDeclaredMessages(event Event, data map[string]json.RawMessage) erro
 		}
 	}
 	return nil
+}
+
+// New Host-admitted plugin facts are ordinary user inputs with explicit plugin
+// and instance identity. Retired generic plugin messages remain invalid.
+func validPluginEventSource(source map[string]json.RawMessage, role json.RawMessage) bool {
+	if len(source) != 3 || !bytes.Equal(role, []byte(`"user"`)) {
+		return false
+	}
+	pluginID, err := requiredString(source["pluginId"])
+	if err != nil || len(pluginID) > 214 || strings.TrimSpace(pluginID) != pluginID {
+		return false
+	}
+	instanceID, err := requiredString(source["instanceId"])
+	if err != nil || len(instanceID) > 24 || instanceID[0] < 'a' || instanceID[0] > 'z' {
+		return false
+	}
+	for _, ch := range instanceID {
+		if ch != '-' && (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 func validateToolChanges(content json.RawMessage, developer bool) error {
