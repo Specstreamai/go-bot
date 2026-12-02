@@ -51,7 +51,7 @@ func (m *Manager) HandlerWithWeb(web WebOptions) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The provider redirects without an account header and from another
 		// origin. Only this exact GET callback uses its one-time Host state;
-		// ordinary APIs retain their existing browser-origin checks.
+		// ordinary APIs use the same routing as other clients.
 		if strings.HasPrefix(r.URL.Path, mcpconfig.OAuthCallbackPath) {
 			m.mcpOAuthCallbackHTTP(w, r)
 			return
@@ -61,11 +61,16 @@ func (m *Manager) HandlerWithWeb(web WebOptions) http.Handler {
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/v1/") {
-			w.Header().Add("Vary", "Origin")
-			w.Header().Add("Vary", "Sec-Fetch-Site")
-			if !controllerBrowserOrigin(w, r, web.DevOrigin) {
-				httpError(w, http.StatusForbidden, "Controller only accepts same-origin browser requests")
-				return
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Add("Vary", "Access-Control-Request-Headers")
+			allowHeaders := r.Header.Get("Access-Control-Request-Headers")
+			if allowHeaders == "" {
+				allowHeaders = "*"
+			}
+			w.Header().Set("Access-Control-Allow-Headers", allowHeaders)
+			if r.URL.Path == hostFilesPath {
+				w.Header().Set("Access-Control-Expose-Headers", hostStorageHeader+", "+hostStorageSourceHeader)
 			}
 			w.Header().Set("Cache-Control", "no-store")
 		}
@@ -307,6 +312,8 @@ func (m *Manager) forward(w http.ResponseWriter, r *http.Request, id string) {
 			req.Out.Header.Set("Authorization", "Bearer "+record.HostToken)
 		},
 		ModifyResponse: func(response *http.Response) error {
+			// Controller supplies CORS once, including for Host static files.
+			response.Header.Del("Access-Control-Allow-Origin")
 			if identity != nil && response.StatusCode == http.StatusOK && strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
 				stopPresence = m.trackClient(r.Context(), id, *identity)
 			}

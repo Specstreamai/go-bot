@@ -2,67 +2,16 @@ package controller
 
 import (
 	"bytes"
-	"fmt"
 	"io/fs"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-
-	"go-bot/internal/config"
-	mcpconfig "go-bot/mcp"
 )
 
 type WebOptions struct {
-	Files     fs.FS
-	DevOrigin string
-}
-
-func ValidateWebDevOrigin(origin string) error {
-	if origin == "" {
-		return nil
-	}
-	u, err := url.Parse(origin)
-	if err != nil || u.Scheme != "http" || u.User != nil || u.Path != "" || u.RawQuery != "" ||
-		u.ForceQuery || u.Fragment != "" || u.Port() == "" || !config.IsLoopbackHost(u.Hostname()) ||
-		origin != "http://"+u.Host {
-		return fmt.Errorf("web dev origin must be a loopback HTTP origin with an explicit port")
-	}
-	if _, err := config.ControllerListenAddress(u.Host); err != nil {
-		return fmt.Errorf("invalid web dev origin: %w", err)
-	}
-	return nil
-}
-
-func controllerBrowserOrigin(w http.ResponseWriter, r *http.Request, devOrigin string) bool {
-	// Published application files are read from sandboxed documents.
-	if applicationFileAccount(r) != "" {
-		return true
-	}
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return r.Header.Get("Sec-Fetch-Site") != "cross-site" && r.Header.Get("Sec-Fetch-Site") != "same-site"
-	}
-	scheme, defaultPort := "http", ":80"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-		scheme, defaultPort = "https", ":443"
-	}
-	host := strings.TrimSuffix(r.Host, defaultPort)
-	if strings.EqualFold(strings.TrimSuffix(origin, defaultPort), scheme+"://"+host) {
-		return true
-	}
-	if devOrigin != "" && origin == devOrigin && config.IsLoopbackHost((&url.URL{Host: r.Host}).Hostname()) {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Last-Event-ID, X-Client-Time-Zone, X-User-ID, "+ClientHeader+", "+mcpconfig.ControllerOriginHeader)
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		if r.URL.Path == hostFilesPath {
-			w.Header().Set("Access-Control-Expose-Headers", hostStorageHeader+", "+hostStorageSourceHeader)
-		}
-		return true
-	}
-	return false
+	Files fs.FS
 }
 
 func serveWeb(w http.ResponseWriter, r *http.Request, files fs.FS) bool {

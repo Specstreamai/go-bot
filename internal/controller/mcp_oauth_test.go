@@ -304,7 +304,7 @@ func testControllerOAuthFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	response.Body.Close()
-	if response.StatusCode != 403 {
-		t.Fatal("OAuth callback exemption relaxed ordinary API origin checks")
+	if response.StatusCode != 200 {
+		t.Fatal("ordinary API cross-origin request was blocked")
 	}
 }

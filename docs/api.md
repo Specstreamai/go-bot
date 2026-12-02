@@ -462,10 +462,10 @@ Archiving returns 204, including repeated deletion of the same archived ID.
 It hides the session after restart while retaining the log, workspace, and
 shared attachments. A busy session or a pending Schedule target returns 409.
 
-The bundled Web UI uses the Controller's own origin. Browser requests from
-other origins are denied by default. For local Vite development, pass
-`--web-dev-origin http://127.0.0.1:5173` to the Controller. CLI requests
-without a browser origin still work. See the [frontend README](../frontend/README.md).
+The Controller accepts browser API requests from any origin and answers CORS
+preflights, including requested headers. Account routing and endpoint validation
+still apply. The bundled Web UI uses the Controller's own origin; Vite can proxy
+`/v1` during development. See the [frontend README](../frontend/README.md).
 
 ## Proactive assistance
 
