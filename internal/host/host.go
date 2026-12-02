@@ -89,7 +89,11 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 		return err
 	}
 	defer credentialStore.Close()
-	market := catalog.NewSnapshot()
+	marketURL := os.Getenv("GO_BOT_PLUGIN_CATALOG_URL")
+	if marketURL == "" {
+		marketURL = catalog.DefaultURL
+	}
+	market := catalog.NewRemote(marketURL)
 	account, newAccount, err := openAccountSettings(ctx, dshHome, c.Host.AccountID, credentialStore)
 	if err != nil {
 		return fmt.Errorf("open account settings: %w", err)
@@ -497,6 +501,12 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 		return search.configure(account.ProviderSettings(false).Current(webproviders.Default))
 	}
 	accountPlugins := &hostPluginSettings{store: account, runtime: extensions, market: market}
+	marketDone := make(chan struct{})
+	go func() {
+		defer close(marketDone)
+		market.Run(runCtx, func(err error) { slog.Warn("refresh plugin catalog", "error", err) })
+	}()
+	defer func() { cancel(); <-marketDone }()
 	go func() {
 		if err := market.Wait(runCtx); err != nil {
 			return
@@ -510,8 +520,6 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 	mcpHTTP := mcpManager.Handler()
 	mux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case catalog.HostPath:
-			servePluginCatalog(w, r, market)
 		case "/v1/host/plugins/prepare":
 			if r.Method != http.MethodPost {
 				w.WriteHeader(405)
@@ -542,6 +550,9 @@ func run(ctx context.Context, c config.Config, newSearchProvider web.Factory, fe
 			w.WriteHeader(202)
 			cancel()
 		default:
+			if accountPlugins.servePluginAsset(w, r) {
+				return
+			}
 			if r.URL.Path == "/v1/spaces" || strings.HasPrefix(r.URL.Path, "/v1/spaces/") {
 				spaceHTTP.ServeHTTP(w, r)
 				return

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
-	"log/slog"
 	"net/http"
 	"os"
 	"regexp"
@@ -39,10 +38,9 @@ type Manager struct {
 	Store  AccountStore
 	Client *http.Client
 
-	accountLocks  [64]sync.Mutex
-	containerized bool
-	pluginCatalog []catalog.Entry
-	Catalog       *catalog.Remote
+	accountLocks     [64]sync.Mutex
+	containerized    bool
+	PluginCatalogURL string
 }
 
 func InContainer() bool { return os.Getenv("CONTROLLER_CONTAINER") == "1" }
@@ -68,9 +66,9 @@ func Driver(c config.Config) (runtime.Driver, error) {
 func New(c config.Config, driver runtime.Driver, store AccountStore) *Manager {
 	return &Manager{
 		Config: c, Driver: driver, Store: store,
-		containerized: InContainer(),
-		Catalog:       catalog.NewRemote(catalog.DefaultURL),
-		Client:        &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		containerized:    InContainer(),
+		PluginCatalogURL: catalog.DefaultURL,
+		Client:           &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
 
@@ -88,6 +86,9 @@ func (m *Manager) CreateAccount(ctx context.Context, id string) error {
 func (m *Manager) spec(id string, record Account) runtime.Spec {
 	c := m.Config
 	environment := c.HostEnvironment(id, record.HostID, record.HostToken)
+	if m.PluginCatalogURL != "" {
+		environment["GO_BOT_PLUGIN_CATALOG_URL"] = m.PluginCatalogURL
+	}
 	spec := runtime.Spec{
 		DeploymentID: id, RunID: record.HostID,
 		Environment:  environment,
@@ -152,7 +153,6 @@ func (m *Manager) Ensure(ctx context.Context, id string) error {
 	}
 	if record.DesiredState == running && record.HostEndpoint != "" {
 		if m.probe(ctx, record.HostEndpoint, record.HostToken) == nil {
-			m.seedPluginCatalog(ctx, record, false)
 			return nil
 		}
 		record.HostEndpoint = ""
@@ -195,7 +195,6 @@ func (m *Manager) Ensure(ctx context.Context, id string) error {
 			if err := m.Store.Save(ctx, id, record); err != nil {
 				return err
 			}
-			m.seedPluginCatalog(ctx, record, true)
 			return nil
 		}
 		select {
@@ -232,32 +231,4 @@ func (m *Manager) control(ctx context.Context, endpoint, token, path string, exp
 
 func (m *Manager) probe(ctx context.Context, endpoint, token string) error {
 	return m.control(ctx, endpoint, token, "/readyz", http.StatusOK)
-}
-
-func (m *Manager) marketEntries(ctx context.Context, force bool) ([]catalog.Entry, error) {
-	// Explicit in-process catalogs are for tests and embedded integrations.
-	if m.pluginCatalog != nil {
-		return append([]catalog.Entry{}, m.pluginCatalog...), nil
-	}
-	if m.Catalog == nil {
-		return nil, errors.New("plugin_catalog_unavailable")
-	}
-	if force {
-		return m.Catalog.FreshEntries(ctx)
-	}
-	return m.Catalog.Entries(ctx, force)
-}
-
-// A catalog outage must not prevent an account from opening for ordinary chat.
-// Plugin requests retry synchronization and return their own explicit error.
-func (m *Manager) seedPluginCatalog(ctx context.Context, record Account, refresh bool) {
-	if err := m.syncPluginCatalog(ctx, record, refresh); err != nil {
-		slog.Warn("synchronize plugin catalog with Host", "error", err)
-	}
-}
-
-// SetPluginCatalog supplies a reviewed snapshot for embedded applications and
-// deterministic tests. Ordinary deployments use the default remote catalog.
-func (m *Manager) SetPluginCatalog(entries []catalog.Entry) {
-	m.pluginCatalog = append([]catalog.Entry{}, entries...)
 }

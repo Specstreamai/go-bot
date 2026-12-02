@@ -82,7 +82,7 @@ func run() error {
 	path := flags.String("config", "", "optional tuning YAML")
 	envFile := flags.String("env-file", "", "deployment environment file")
 	user := flags.String("user", "", "account name for a Host command")
-	pluginCatalog := flags.String("plugin-catalog", catalog.DefaultURL, "reviewed remote plugin catalog URL")
+	pluginCatalog := flags.String("plugin-catalog", catalog.DefaultURL, "reviewed plugin catalog URL fetched by each Host")
 	webDevOrigin := flags.String("web-dev-origin", "", "optional loopback Vite development origin")
 	applyMigration := flags.Bool("apply", false, "apply offline account settings migration")
 	allUsers := flags.Bool("all", false, "migrate every account")
@@ -169,7 +169,7 @@ func run() error {
 		return err
 	}
 	manager := controller.New(c, driver, store)
-	manager.Catalog.URL = *pluginCatalog
+	manager.PluginCatalogURL = *pluginCatalog
 	server := &http.Server{
 		Handler:           manager.HandlerWithWeb(controller.WebOptions{Files: frontend.Files(), DevOrigin: *webDevOrigin}),
 		ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,

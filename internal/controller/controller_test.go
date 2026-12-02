@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"go-bot/extensions/catalog"
 	"go-bot/internal/config"
 	proactive "go-bot/internal/proactivesettings"
 	"go-bot/runtime"
@@ -127,13 +126,7 @@ func newTestManager(t *testing.T, provider string, driver *fakeDriver, handler h
 	t.Helper()
 	driver.provider = provider
 	driver.instances = make(map[string]runtime.Instance)
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == catalog.HostPath {
-			controlReply(w, r)
-			return
-		}
-		handler(w, r)
-	}))
+	backend := httptest.NewServer(handler)
 	t.Cleanup(backend.Close)
 	driver.endpoint = backend.URL
 	cfg := config.Default()
@@ -141,14 +134,11 @@ func newTestManager(t *testing.T, provider string, driver *fakeDriver, handler h
 	cfg.Runtime.StartTimeout = 3 * time.Second
 	cfg.Web.Provider, cfg.Web.APIKey = "deepseek", "search-key"
 	manager := New(cfg, driver, &memoryStore{records: make(map[string]Account)})
-	manager.SetPluginCatalog(testPluginCatalog())
 	return manager
 }
 
 func controlReply(w http.ResponseWriter, r *http.Request) bool {
 	switch r.URL.Path {
-	case catalog.HostPath:
-		w.WriteHeader(http.StatusNoContent)
 	case proactive.InternalPath:
 		if r.Method == http.MethodGet {
 			_, _ = w.Write([]byte(`{"enabled":true,"phase":"waiting"}`))

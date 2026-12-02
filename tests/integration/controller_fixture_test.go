@@ -146,7 +146,11 @@ func seedFixtureAccount(t *testing.T, ctx context.Context, c config.Config, user
 	t.Helper()
 	if choices.Packages == nil {
 		choices = plugin.Settings{}.Clone()
-		entries, err := catalog.NewRemote(catalog.DefaultURL).Entries(ctx, false)
+		remote := catalog.NewRemote(catalog.DefaultURL)
+		if err := remote.Refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := remote.Entries(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
