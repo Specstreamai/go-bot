@@ -37,12 +37,12 @@ func TestSpaceEvalEvidenceDistinguishesCatalogAndSuccessfulReads(t *testing.T) {
 			paths := []string{"space-builder/references/platform.md", "awesome-design-md/design-md/notion/DESIGN.md"}
 			for i, p := range paths {
 				if mode == "late-reference" && i == len(paths)-1 {
-					tool("space", map[string]string{"operation": "prepare"}, "ready", false)
+					tool("space", map[string]string{"operation": "publish"}, "ready", false)
 				}
 				tool("readfile", map[string]string{"path": "/root/harness/.dsh/skills/" + p}, "<content>actual reference</content>", mode == "failed-reference" && i == 0)
 			}
-			tool("space", map[string]string{"operation": "prepare"}, "ready", false)
-			tool("space", map[string]string{"operation": "preview"}, "preview URL", mode == "failed-preview")
+			tool("space", map[string]string{"operation": "publish"}, "ready", false)
+			tool("shellexecute", map[string]string{"command": "agent-browser open http://localhost:5173"}, "browser checked", mode == "failed-preview")
 			tool("readimage", map[string]string{"path": "/workspace/phone.png"}, "synthetic image result", mode == "failed-image")
 			evidence, err := collectSpaceSkillEvidence(journal.Bytes())
 			if err != nil {
@@ -56,7 +56,7 @@ func TestSpaceEvalEvidenceDistinguishesCatalogAndSuccessfulReads(t *testing.T) {
 				t.Fatal("failed reference counted as read")
 			}
 			if (evidence.CheckedTools["readimage"] != 0) != (mode != "failed-image") ||
-				(evidence.CheckedTools["space:preview"] != 0) != (mode != "failed-preview") {
+				(evidence.CheckedTools["shellexecute"] != 0) != (mode != "failed-preview") {
 				t.Fatal("failed visual tool result counted as successful")
 			}
 			// Record the order without imposing a design-reference read order.

@@ -52,103 +52,9 @@ func assetReady(t *testing.T, s *Store, id, key string) Asset {
 	t.Fatal("media processing timeout")
 	return Asset{}
 }
-func TestSpaceAssetPublishEditAndPortableBackup(t *testing.T) {
-	s, _ := testStore(t)
-	ctx := t.Context()
-	v, e := s.Create(ctx, "Media", "chat", "other")
-	if e != nil {
-		t.Fatal(e)
-	}
-	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, "assets"), 0700)
-	photo := testPhoto(t, color.RGBA{R: 230, A: 255})
-	os.WriteFile(filepath.Join(root, "assets", "cover.png"), photo, 0600)
-	source := `import React from 'react';import cover from './assets/cover.png';import './theme.css';export default function App(){return <img src={cover} alt="Cover"/>}`
-	os.WriteFile(filepath.Join(root, "App.tsx"), []byte(source), 0600)
-	os.WriteFile(filepath.Join(root, "theme.css"), []byte(`main{background-image:url('./assets/cover.png')}`), 0600)
-	candidate, e := s.PrepareFiles(ctx, v.ID, root, "App.tsx", "")
-	if e != nil || candidate.Status != "ready" {
-		t.Fatalf("%+v %v", candidate, e)
-	}
-	manifest := Manifest(candidate.HTML)
-	key := manifest.Assets["assets/cover.png"]
-	if key == "" {
-		t.Fatal("missing relative resource mapping")
-	}
-	assetReady(t, s, v.ID, key)
-	if _, e = s.PublishBuild(ctx, v.ID, candidate.ID); e != nil {
-		t.Fatal(e)
-	}
-	page, _ := s.Assets(ctx, v.ID, 0)
-	if len(page.Assets) != 1 {
-		t.Fatal("CSS and image import duplicated the same file")
-	}
-	os.WriteFile(filepath.Join(root, "App.tsx"), []byte(source+"\n// layout changed"), 0600)
-	changed, e := s.PrepareFiles(ctx, v.ID, root, "App.tsx", "")
-	if e != nil || Manifest(changed.HTML).Assets["assets/cover.png"] != key {
-		t.Fatalf("layout edit duplicated asset: %v", e)
-	}
-	exported := t.TempDir()
-	if e = s.ExportResources(ctx, v.ID, candidate.HTML, exported, "App.tsx"); e != nil {
-		t.Fatal(e)
-	}
-	restored, e := os.ReadFile(filepath.Join(exported, "assets", "cover.png"))
-	if e != nil || !bytes.Equal(restored, photo) {
-		t.Fatal("source dependencies not restored")
-	}
-	if _, e = os.Stat(filepath.Join(exported, "theme.css")); e != nil {
-		t.Fatal(e)
-	}
-	os.RemoveAll(root)
-	value := json.RawMessage(`{"cover":{"assetId":"` + key + `"},"notes":"Keep me"}`)
-	if _, e = s.WriteData(ctx, v.ID, Data{Value: value}); e != nil {
-		t.Fatal(e)
-	}
-	backup, e := s.Backup(ctx, v.ID)
-	if e != nil {
-		t.Fatal(e)
-	}
-	var archive bytes.Buffer
-	if e = s.ExportBackup(ctx, v.ID, backup.ID, &archive); e != nil {
-		t.Fatal(e)
-	}
-	other, _ := testStore(t)
-	target, e := other.Create(ctx, "Imported", "other-chat", "other")
-	if e != nil {
-		t.Fatal(e)
-	}
-	if _, e = other.ImportBackup(ctx, target.ID, bytes.NewReader(archive.Bytes()), int64(archive.Len())); e != nil {
-		t.Fatal(e)
-	}
-	data, e := other.ReadData(ctx, target.ID)
-	if e != nil || !bytes.Equal(data.Value, value) {
-		t.Fatal("backup lost JSON references")
-	}
-	saved, e := other.Asset(ctx, target.ID, key)
-	if e != nil || saved.Bytes != int64(len(photo)) {
-		t.Fatalf("backup lost asset: %v", e)
-	}
-	release, e := other.Release(ctx, target.ID, 0)
-	if e != nil || Manifest(release.HTML).Assets["assets/cover.png"] != key {
-		t.Fatal("backup lost source resource mapping")
-	}
-	assetReady(t, other, target.ID, key)
-	// Importing a copy on the same Host also preserves references without UUID conflicts.
-	copy, err := s.Create(ctx, "Copy", "new-chat", "other")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.ImportBackup(ctx, copy.ID, bytes.NewReader(archive.Bytes()), int64(archive.Len())); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.Asset(ctx, copy.ID, key); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestSpaceAssetUploadAndRange(t *testing.T) {
 	s, _ := testStore(t)
-	v, _ := s.Create(t.Context(), "Files", "chat", "other")
+	v, _ := s.Create(t.Context(), "Files", "other")
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	file, _ := form.CreateFormFile("file", "report.txt")
@@ -181,7 +87,7 @@ func TestSpaceAssetUploadAndRange(t *testing.T) {
 	if e != nil || again.ID != a.ID {
 		t.Fatal("duplicate file stored twice")
 	}
-	foreign, _ := s.Create(t.Context(), "Other", "chat", "other")
+	foreign, _ := s.Create(t.Context(), "Other", "other")
 	if _, e = s.Asset(t.Context(), foreign.ID, a.ID); e == nil {
 		t.Fatal("asset resolved in wrong Space")
 	}
@@ -198,7 +104,7 @@ func createTestVideo(t *testing.T, path string) {
 }
 func TestSpaceVideoProcessingAndOriginal(t *testing.T) {
 	s, _ := testStore(t)
-	v, _ := s.Create(t.Context(), "Video", "chat", "other")
+	v, _ := s.Create(t.Context(), "Video", "other")
 	path := filepath.Join(t.TempDir(), "clip.mp4")
 	createTestVideo(t, path)
 	f, _ := os.Open(path)
@@ -218,7 +124,7 @@ func TestSpaceVideoProcessingAndOriginal(t *testing.T) {
 
 func TestCompatibleFastStartVideoUsesOriginal(t *testing.T) {
 	s, _ := testStore(t)
-	v, err := s.Create(t.Context(), "Video", "chat", "other")
+	v, err := s.Create(t.Context(), "Video", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,16 +154,6 @@ func TestCompatibleFastStartVideoUsesOriginal(t *testing.T) {
 	}
 }
 
-func TestAgentPreviewResolvesCSSResourceID(t *testing.T) {
-	const id = "00000000-0000-4000-8000-000000000001"
-	html := `<head><style>main{background:url(gobot-asset://` + id + `)}</style></head>`
-	for _, query := range []string{"", "inline=1&userId=test"} {
-		doc := MediaDocument(html, "http://127.0.0.1:1234/v1/spaces/test/assets/", query, true)
-		if !strings.Contains(doc, "/assets/"+id+"/content?") || strings.Contains(doc, "gobot-asset://") || strings.Contains(doc, "?&") {
-			t.Fatalf("invalid preview resource URL: %s", doc)
-		}
-	}
-}
 func TestSpaceMediaBrowser(t *testing.T) {
 	if os.Getenv("RUN_SPACES_BROWSER") != "1" {
 		t.Skip("opt-in real browser and Electron media flow")
@@ -265,12 +161,10 @@ func TestSpaceMediaBrowser(t *testing.T) {
 	s, v, root := seedMediaDemo(t)
 	server := httptest.NewServer(s.Handler())
 	defer server.Close()
-	previewServer := httptest.NewServer(s.AgentPreviewHandler())
-	defer previewServer.Close()
 	script, _ := filepath.Abs("../../desktop/scripts/space-media-smoke.cjs")
 	command := exec.CommandContext(t.Context(), "node", script)
 	command.Dir = filepath.Dir(filepath.Dir(script))
-	command.Env = append(os.Environ(), "SPACES_BACKEND="+server.URL, "SPACES_ID="+v.ID, "SPACES_UPLOAD="+filepath.Join(root, "upload.png"), "SPACES_AGENT_PREVIEW="+previewServer.URL+"/preview/"+v.ID, "SPACES_VIDEO="+filepath.Join(root, "assets", "clip.mp4"))
+	command.Env = append(os.Environ(), "SPACES_BACKEND="+server.URL, "SPACES_ID="+v.ID, "SPACES_UPLOAD="+filepath.Join(root, "upload.png"), "SPACES_VIDEO="+filepath.Join(root, "assets", "clip.mp4"))
 	command.Stdout, command.Stderr = os.Stdout, os.Stderr
 	if e := command.Run(); e != nil {
 		t.Fatal(e)
@@ -279,13 +173,12 @@ func TestSpaceMediaBrowser(t *testing.T) {
 
 func seedMediaDemo(t *testing.T) (*Store, Space, string) {
 	t.Helper()
-	modules, _ := filepath.Abs("../../frontend/node_modules")
-	s, e := Open(filepath.Join(t.TempDir(), "spaces.sqlite"), modules)
+	s, e := Open(filepath.Join(t.TempDir(), "spaces.sqlite"), filepath.Join(filepath.Dir(filepath.Join(t.TempDir(), "spaces.sqlite")), "projects"))
 	if e != nil {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { s.Close() })
-	v, _ := s.Create(t.Context(), "Media gallery", "10000000-0000-4000-8000-000000000001", "other")
+	v, _ := s.Create(t.Context(), "Media gallery", "other")
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "assets"), 0700)
 	os.WriteFile(filepath.Join(root, "assets", "cover.png"), testPhoto(t, color.RGBA{B: 210, A: 255}), 0600)
@@ -299,7 +192,7 @@ func seedMediaDemo(t *testing.T) (*Store, Space, string) {
 		t.Fatal(e)
 	}
 	os.WriteFile(filepath.Join(root, "App.tsx"), code, 0600)
-	if _, e = s.PublishFiles(t.Context(), v.ID, root, "App.tsx", `.media-background{background-image:url("./assets/cover.png");height:32px}`); e != nil {
+	if _, e = publishTestProject(t, s, t.Context(), v.ID, root, "App.tsx", `.media-background{background-image:url("./assets/cover.png");height:32px}`); e != nil {
 		t.Fatal(e)
 	}
 	assets, _ := s.Assets(t.Context(), v.ID, 0)
@@ -315,7 +208,7 @@ func TestLargeSpaceUploadThroughDesktopGateway(t *testing.T) {
 		t.Skip("opt-in 100 MiB streaming upload")
 	}
 	s, _ := testStore(t)
-	v, err := s.Create(t.Context(), "Large files", "chat", "other")
+	v, err := s.Create(t.Context(), "Large files", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +230,7 @@ func TestLargeSpaceUploadThroughDesktopGateway(t *testing.T) {
 
 func TestInterruptedUploadLeavesNoPartialResource(t *testing.T) {
 	s, _ := testStore(t)
-	v, err := s.Create(t.Context(), "Cancel", "chat", "other")
+	v, err := s.Create(t.Context(), "Cancel", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,11 +252,11 @@ func TestInterruptedUploadLeavesNoPartialResource(t *testing.T) {
 
 func TestFailedProcessingRetrySurvivesStoreRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "spaces.sqlite")
-	s, err := Open(path, "")
+	s, err := Open(path, filepath.Join(filepath.Dir(path), "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := s.Create(t.Context(), "Retry", "chat", "other")
+	v, err := s.Create(t.Context(), "Retry", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +281,7 @@ func TestFailedProcessingRetrySurvivesStoreRestart(t *testing.T) {
 	if err = s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = Open(path, "")
+	s, err = Open(path, filepath.Join(filepath.Dir(path), "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,13 +304,13 @@ func TestFailedProcessingRetrySurvivesStoreRestart(t *testing.T) {
 
 func TestPendingThumbnailResumesAfterRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "spaces.sqlite")
-	s, err := Open(path, "")
+	s, err := Open(path, filepath.Join(filepath.Dir(path), "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.mediaCancel()
 	s.mediaWG.Wait()
-	v, err := s.Create(t.Context(), "Pending", "chat", "other")
+	v, err := s.Create(t.Context(), "Pending", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +324,7 @@ func TestPendingThumbnailResumesAfterRestart(t *testing.T) {
 	if err = s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = Open(path, "")
+	s, err = Open(path, filepath.Join(filepath.Dir(path), "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +345,7 @@ func TestNonMP4VideoIsConvertedForPlayback(t *testing.T) {
 		t.Fatalf("%v: %s", err, output)
 	}
 	s, _ := testStore(t)
-	v, err := s.Create(t.Context(), "Convert", "chat", "other")
+	v, err := s.Create(t.Context(), "Convert", "other")
 	if err != nil {
 		t.Fatal(err)
 	}

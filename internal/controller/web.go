@@ -37,6 +37,10 @@ func ValidateWebDevOrigin(origin string) error {
 }
 
 func controllerBrowserOrigin(w http.ResponseWriter, r *http.Request, devOrigin string) bool {
+	// Published application files are read from sandboxed documents.
+	if applicationFileAccount(r) != "" {
+		return true
+	}
 	origin := r.Header.Get("Origin")
 	if origin == "" {
 		return r.Header.Get("Sec-Fetch-Site") != "cross-site" && r.Header.Get("Sec-Fetch-Site") != "same-site"
@@ -98,7 +102,7 @@ func serveWeb(w http.ResponseWriter, r *http.Request, files fs.FS) bool {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; img-src 'self' blob: data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; img-src 'self' blob: data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(data))
 	return true
 }

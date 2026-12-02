@@ -83,7 +83,7 @@ func TestDockerSpacesPublishAndRecovery(t *testing.T) {
 				if !strings.Contains(outputs["space-shell-output"], "space-shell-complete") || !strings.Contains(outputs["space-shell-output"], "status=completed") {
 					t.Errorf("Standard Agent did not read the managed command result: %s", outputs["space-shell-output"])
 				}
-				args, _ := json.Marshal(map[string]any{"operation": "publish", "id": spaceID.Load(), "sourcePath": "Space.tsx"})
+				args, _ := json.Marshal(map[string]any{"operation": "publish", "id": spaceID.Load(), "sourcePath": "dist"})
 				output = []map[string]any{webCall("space-publish-fixture", "space", string(args))}
 			} else if outputs["space-show-fixture"] == "" {
 				args, _ := json.Marshal(map[string]any{"id": spaceID.Load()})
@@ -143,14 +143,18 @@ func TestDockerSpacesPublishAndRecovery(t *testing.T) {
 		t.Fatal("missing session")
 	}
 	var space struct {
-		ID       string
-		Type     string
-		Revision int64
+		ID        string
+		Type      string
+		Published bool
 	}
-	json.Unmarshal(call("POST", "/v1/spaces", fmt.Sprintf(`{"title":"Travel","type":"travel","sessionId":%q}`, created.SessionID), 200), &space)
+	json.Unmarshal(call("POST", "/v1/spaces", `{"title":"Travel","type":"travel"}`, 200), &space)
 	spaceID.Store(space.ID)
-	source := `import React from 'react';import {space} from '@go-bot/spaces';export default function App(){return <button onClick={()=>space.data.read()}>Travel</button>}`
-	manager.Exec(t, ctx, "node", "-e", `require('fs').writeFileSync(process.argv[1],Buffer.from(process.argv[2],'base64'))`, "/root/harness/workspaces/"+created.SessionID+"/Space.tsx", base64.StdEncoding.EncodeToString([]byte(source)))
+	manager.Exec(t, ctx, "sh", "-ec", `cd "$1"
+node -e 'const assert=require("node:assert/strict");assert.equal(require("react").version,"19.3.1");assert.equal(require("react-dom").version,"19.3.1");assert.equal(require("three").REVISION,"187");require.resolve("three/addons/loaders/GLTFLoader.js");require.resolve("@go-bot/spaces")'
+command -v vite
+command -v tsc`, "space-dependencies", "/root/harness/workspaces/spaces/"+space.ID)
+	source := `<html><head></head><body><h1>Travel</h1><script type="module" src="./app.js"></script></body></html>`
+	manager.Exec(t, ctx, "node", "-e", `const fs=require('fs'),p=process.argv[1];fs.mkdirSync(p,{recursive:true});fs.writeFileSync(p+'/index.html',Buffer.from(process.argv[2],'base64'));fs.writeFileSync(p+'/app.js',"document.body.dataset.ready='yes'")`, "/root/harness/workspaces/spaces/"+space.ID+"/dist", base64.StdEncoding.EncodeToString([]byte(source)))
 	streamReq, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"/v1/sessions/"+created.SessionID+"/stream", nil)
 	stream, e := server.Client().Do(streamReq)
 	if e != nil {
@@ -162,9 +166,21 @@ func TestDockerSpacesPublishAndRecovery(t *testing.T) {
 	if !sawTool.Load() || !sawShellPromotion.Load() {
 		t.Fatal("Direct Space publishing or common Shell Job promotion was not exercised")
 	}
-	release := call("GET", "/v1/spaces/"+space.ID+"/release", "", 200)
+	release := call("GET", "/v1/spaces/"+space.ID+"/application", "", 200)
 	if !bytes.Contains(release, []byte("Travel")) {
 		t.Fatalf("missing bundle %s", release)
+	}
+	assetRequest, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"/v1/spaces/"+space.ID+"/app/"+manager.account+"/app.js", nil)
+	assetRequest.Header.Set("Origin", "null")
+	assetRequest.Header.Set("Sec-Fetch-Site", "cross-site")
+	assetResponse, err := server.Client().Do(assetRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assetBody, _ := io.ReadAll(assetResponse.Body)
+	assetResponse.Body.Close()
+	if assetResponse.StatusCode != 200 || assetResponse.Header.Get("Access-Control-Allow-Origin") != "*" || !bytes.Contains(assetBody, []byte("dataset.ready")) {
+		t.Fatalf("sandboxed browser cannot load application modules: %d %s", assetResponse.StatusCode, assetBody)
 	}
 
 	transcript := call("GET", "/v1/sessions/"+created.SessionID+"/transcript", "", 200)
@@ -214,7 +230,7 @@ test ! -e /root/harness/.dsh/skills/space-builder/assets`)
 	if !bytes.Contains(data, []byte("survives replacement")) {
 		t.Fatal(string(data))
 	}
-	if !bytes.Equal(call("GET", "/v1/spaces/"+space.ID+"/release", "", 200), release) {
+	if !bytes.Equal(call("GET", "/v1/spaces/"+space.ID+"/application", "", 200), release) {
 		t.Fatal("release changed after Host replacement")
 	}
 	if err := json.Unmarshal(call("GET", "/v1/spaces/"+space.ID, "", 200), &space); err != nil || space.Type != "travel" {

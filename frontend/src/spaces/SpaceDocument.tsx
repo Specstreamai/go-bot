@@ -33,7 +33,7 @@ export function SpaceDocument({ id, title, html, request, readOnly = false }: {
     return () => { window.removeEventListener('message', receive); window.removeEventListener('blur', pause) }
   }, [receive])
   return <>
-    <iframe ref={frame} title={title} className="space-frame" tabIndex={readOnly ? -1 : undefined} sandbox="allow-scripts allow-forms" allowFullScreen referrerPolicy="no-referrer" srcDoc={doc.document} />
+    <iframe ref={frame} title={title} className="space-frame" tabIndex={readOnly ? -1 : undefined} sandbox="allow-scripts allow-forms allow-downloads" allowFullScreen referrerPolicy="no-referrer" srcDoc={doc.document} />
     {upload && !readOnly && <div className="space-upload-progress" role="status"><progress value={upload.loaded} max={upload.total || 1} /><button type="button" onClick={() => transfers.current.forEach(controller => controller.abort())}>{media?.translate?.('Cancel') ?? 'Cancel'}</button></div>}
   </>
 }

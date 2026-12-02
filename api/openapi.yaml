@@ -7,560 +7,47 @@ info:
 servers:
 - url: http://127.0.0.1:8080
 paths:
-  /v1/spaces/{spaceId}/builds:
+  /v1/spaces/{spaceId}/application:
     parameters:
     - $ref: '#/components/parameters/AccountName'
     - name: spaceId
       in: path
       required: true
-      schema:
-        type: string
-        format: uuid
+      schema: {type: string, format: uuid}
     get:
-      summary: List candidate builds and diagnostics
+      summary: Read the current application's entry with the scoped Space runtime
       responses:
         '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/SpaceBuild'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-  /v1/spaces/{spaceId}/builds/{key}:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    - name: key
-      in: path
-      required: true
-      schema:
-        type: string
-    get:
-      summary: Read candidate bundle for read-only preview
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SpaceBuild'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-    delete:
-      summary: Cancel a ready candidate
-      responses:
-        '200':
-          description: Successful operation
+          description: Render only in the isolated client container
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  cancelled:
-                    type: boolean
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-        '409':
-          description: Operation unavailable in the current state
-  /v1/spaces/{spaceId}/builds/{key}/publish:
+                  html: {type: string}
+        '404': {description: Unknown, archived or unpublished Space}
+  /v1/spaces/{spaceId}/app/{account}/{file}:
     parameters:
-    - $ref: '#/components/parameters/AccountName'
     - name: spaceId
       in: path
       required: true
-      schema:
-        type: string
-        format: uuid
-    - name: key
+      schema: {type: string, format: uuid}
+    - name: account
       in: path
       required: true
-      schema:
-        type: string
-    post:
-      summary: Atomically activate a ready candidate
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Space'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-        '409':
-          description: Operation unavailable in the current state
-  /v1/spaces/{spaceId}/releases:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
+      schema: {type: string}
+      description: Account routing for read-only file loads, including relative module and model URLs
+    - name: file
       in: path
       required: true
-      schema:
-        type: string
-        format: uuid
+      schema: {type: string}
+      description: Relative path within the deployed output directory, including nested directories
     get:
-      summary: List immutable release metadata
+      summary: Read an application file; supports HEAD, Range and conditional requests
       responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    revision:
-                      type: integer
-                      minimum: 0
-                    createdAt:
-                      type: string
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-  /v1/spaces/{spaceId}/rollback:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    post:
-      summary: Restore a historical interface as a new release without reverting data
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Space'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-        '409':
-          description: Operation unavailable in the current state
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                targetRevision:
-                  type: integer
-                  minimum: 0
-              required:
-              - targetRevision
-  /v1/spaces/{spaceId}/actions:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    get:
-      summary: List declared action contracts
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/SpaceAction'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-  /v1/spaces/{spaceId}/actions/{name}/invoke:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    - name: name
-      in: path
-      required: true
-      schema:
-        type: string
-    post:
-      summary: Idempotently request an action; actual execution requires client confirmation
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SpaceActionRun'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-        '409':
-          description: Operation unavailable in the current state
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                requestKey:
-                  type: string
-                args:
-                  type: object
-              required:
-              - requestKey
-  /v1/spaces/{spaceId}/action-runs:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    get:
-      summary: List execution history including results and failures
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/SpaceActionRun'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-  /v1/spaces/{spaceId}/action-runs/{key}:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    - name: key
-      in: path
-      required: true
-      schema:
-        type: string
-    get:
-      summary: Read one execution
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SpaceActionRun'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-  /v1/spaces/{spaceId}/action-runs/{key}/confirm:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    - name: key
-      in: path
-      required: true
-      schema:
-        type: string
-    post:
-      summary: Approve the exact snapshotted action and arguments
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SpaceActionRun'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-        '409':
-          description: Operation unavailable in the current state
-  /v1/spaces/{spaceId}/action-runs/{key}/cancel:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    - name: key
-      in: path
-      required: true
-      schema:
-        type: string
-    post:
-      summary: Cancel queued or running work without undoing external effects
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SpaceActionRun'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-        '409':
-          description: Operation unavailable in the current state
-  /v1/spaces/{spaceId}/action-runs/{key}/retry:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    - name: key
-      in: path
-      required: true
-      schema:
-        type: string
-    post:
-      summary: Request a new execution after verifying prior external effects
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SpaceActionRun'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-        '409':
-          description: Operation unavailable in the current state
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                requestKey:
-                  type: string
-              required:
-              - requestKey
-  /v1/spaces/{spaceId}/refresh:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    get:
-      summary: Read refresh configuration or null if unconfigured
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                allOf:
-                - $ref: '#/components/schemas/SpaceRefresh'
-                nullable: true
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-    put:
-      summary: Explicitly configure unattended background work or pause new triggers
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SpaceRefresh'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-        '409':
-          description: Operation unavailable in the current state
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SpaceRefresh'
-  /v1/spaces/{spaceId}/refresh/run:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    post:
-      summary: Explicitly trigger a configured background action even when paused
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SpaceActionRun'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-        '409':
-          description: Operation unavailable in the current state
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                requestKey:
-                  type: string
-              required:
-              - requestKey
-  /v1/spaces/{spaceId}/backups:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    get:
-      summary: List durable recovery snapshots
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/SpaceBackup'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-    post:
-      summary: Create a consistent UI and business-data backup for export or recovery
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SpaceBackup'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-        '409':
-          description: Operation unavailable in the current state
-  /v1/spaces/{spaceId}/backups/{key}:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    - name: key
-      in: path
-      required: true
-      schema:
-        type: string
-    get:
-      summary: Read a stored backup for authenticated export
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SpaceBackup'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-  /v1/spaces/{spaceId}/backups/{key}/restore:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    - name: key
-      in: path
-      required: true
-      schema:
-        type: string
-    post:
-      summary: Atomically restore a backup, retain a recovery snapshot and pause refresh
-      responses:
-        '200':
-          description: Successful operation
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SpaceBackup'
-        '400':
-          description: Invalid arguments or incompatible schema
-        '404':
-          description: Unknown or archived resource
-        '409':
-          description: Operation unavailable in the current state
+        '200': {description: Original file bytes}
+        '206': {description: Requested byte range}
+        '404': {description: Missing file or unavailable Space}
   /v1/spaces/{spaceId}/visibility:
     parameters:
     - $ref: '#/components/parameters/AccountName'
@@ -644,12 +131,10 @@ paths:
                   maxLength: 200
                 type:
                   $ref: '#/components/schemas/SpaceType'
-                sessionId:
-                  type: string
                   maxLength: 128
       responses:
         '200':
-          description: Created draft, release revision zero and initial empty data
+          description: Created draft, no published application and initial empty data
           content:
             application/json:
               schema:
@@ -704,7 +189,7 @@ paths:
         format: uuid
     get:
       summary: Read the client Space view for shared local caching
-      description: Includes metadata, compiled HTML, business JSON and state. Excludes TSX source and build history. Clients render in an isolated iframe or WebView; chat previews are read-only. Archived spaces return metadata with an empty interface.
+      description: Includes metadata, the application entry with its SDK runtime, business JSON and state. Other application files load from the current application directory. Clients render in an isolated iframe or WebView; chat previews are read-only. Archived spaces return metadata with an empty interface.
       responses:
         '200':
           description: Published client view, or metadata for a draft or archived Space
@@ -724,45 +209,6 @@ paths:
                     $ref: '#/components/schemas/SpaceState'
         '404':
           description: Space not found
-  /v1/spaces/{spaceId}/release:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - name: spaceId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    get:
-      summary: Read a published space bundle; never execute it in the main document
-      parameters:
-      - name: revision
-        in: query
-        schema:
-          type: integer
-          minimum: 1
-      responses:
-        '200':
-          description: Current release or requested immutable historical release
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  revision:
-                    type: integer
-                  source:
-                    type: string
-                  css:
-                    type: string
-                  html:
-                    type: string
-                  createdAt:
-                    type: string
-                    format: date-time
-        '404':
-          description: No release
-          unknown space or archived current release: null
   /v1/spaces/{spaceId}/data:
     parameters:
     - $ref: '#/components/parameters/AccountName'
@@ -3166,22 +2612,7 @@ paths:
       responses:
         '200': {description: File metadata headers}
         '206': {description: Range metadata headers}
-  /v1/spaces/{spaceId}/backups/{key}/export:
-    parameters:
-    - $ref: '#/components/parameters/AccountName'
-    - {name: spaceId, in: path, required: true, schema: {type: string, format: uuid}}
-    - {name: key, in: path, required: true, schema: {type: string, format: uuid}}
-    get:
-      summary: Export a portable ZIP with source, JSON, resource mappings and original files
-      parameters:
-      - {name: inline, in: query, schema: {type: string, enum: ['1']}}
-      - {name: userId, in: query, schema: {type: string}}
-      responses:
-        '200':
-          description: ZIP stream
-          content:
-            application/zip:
-              schema: {type: string, format: binary}
+
 components:
   parameters:
     ControllerOrigin:
@@ -3233,123 +2664,6 @@ components:
         default: {}
       required:
       - type
-    SpaceBuild:
-      type: object
-      properties:
-        id:
-          type: string
-        status:
-          type: string
-          enum:
-          - failed
-          - ready
-          - published
-          - cancelled
-        source:
-          type: string
-        css:
-          type: string
-        html:
-          type: string
-        error:
-          type: string
-        createdAt:
-          type: string
-      required:
-      - id
-      - status
-      - createdAt
-    SpaceAction:
-      type: object
-      properties:
-        name:
-          type: string
-        title:
-          type: string
-        prompt:
-          type: string
-        fields:
-          type: object
-          additionalProperties:
-            $ref: '#/components/schemas/SpaceField'
-        background:
-          type: boolean
-      required:
-      - name
-      - title
-      - prompt
-      - fields
-      - background
-    SpaceActionRun:
-      type: object
-      properties:
-        id:
-          type: string
-        spaceId:
-          type: string
-        action:
-          type: string
-        definition:
-          $ref: '#/components/schemas/SpaceAction'
-        args:
-          type: object
-        status:
-          type: string
-          enum:
-          - awaiting_confirmation
-          - queued
-          - running
-          - succeeded
-          - failed
-          - cancelled
-          - interrupted
-        result:
-          type: object
-          nullable: true
-        error:
-          type: string
-        sessionId:
-          type: string
-        requestKey:
-          type: string
-        createdAt:
-          type: string
-        updatedAt:
-          type: string
-      required:
-      - id
-      - spaceId
-      - action
-      - status
-      - sessionId
-    SpaceRefresh:
-      type: object
-      properties:
-        lastAttempt:
-          type: string
-          format: date-time
-          readOnly: true
-        lastSuccess:
-          type: string
-          format: date-time
-          readOnly: true
-        error:
-          type: string
-          readOnly: true
-        action:
-          type: string
-        everySeconds:
-          type: integer
-          minimum: 60
-          maximum: 2592000
-        paused:
-          type: boolean
-        nextAt:
-          type: string
-      required:
-      - action
-      - everySeconds
-      - paused
     SpaceVisibility:
       type: object
       properties:
@@ -3374,46 +2688,12 @@ components:
       - weekdays
       - startHour
       - endHour
-    SpaceBackup:
-      type: object
-      properties:
-        id:
-          type: string
-        createdAt:
-          type: string
-        snapshot:
-          type: object
-          properties:
-            format:
-              type: integer
-              minimum: 0
-            spaceId:
-              type: string
-            data:
-              $ref: '#/components/schemas/SpaceData'
-            release:
-              type: object
-          required:
-          - format
-          - spaceId
-          - data
-      required:
-      - id
-      - createdAt
     SpaceState:
       type: object
       properties:
-        sequence:
-          type: string
-        dataUpdatedAt:
-          type: string
-        latestActionRun:
-          $ref: '#/components/schemas/SpaceActionRun'
-        refresh:
-          $ref: '#/components/schemas/SpaceRefresh'
-      required:
-      - sequence
-      - dataUpdatedAt
+        sequence: {type: string}
+        dataUpdatedAt: {type: string}
+      required: [sequence, dataUpdatedAt]
     SpaceType:
       type: string
       enum: [dashboard, travel, shopping, reading, work, finance, health, game, other]
@@ -3425,8 +2705,8 @@ components:
       - id
       - title
       - type
-      - sessionId
-      - revision
+      - projectPath
+      - published
       - pinned
       - hidden
       - archived
@@ -3441,12 +2721,14 @@ components:
           maxLength: 200
         type:
           $ref: '#/components/schemas/SpaceType'
-        sessionId:
+        projectPath:
           type: string
-        revision:
-          type: integer
-          minimum: 0
-          description: Published code revision
+          readOnly: true
+          description: Independent project directory under workspaces/spaces
+        published:
+          type: boolean
+          readOnly: true
+          description: Whether a current application directory is installed
         pinned:
           type: boolean
         hidden:

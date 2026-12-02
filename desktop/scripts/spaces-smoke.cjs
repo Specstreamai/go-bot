@@ -41,11 +41,6 @@ async function run() {
     await page.getByLabel('Account name', { exact: true }).fill('desktop-fixture')
     await page.getByRole('button', { name: 'Open account', exact: true }).click()
     await page.getByRole('button', { name: 'Spaces', exact: true }).click()
-    if (process.env.SPACES_TRAVEL_FLOW === '1') {
-      await require('./spaces-travel-check.cjs')({ page, app, native, root })
-      assert.deepEqual(errors, [])
-      return
-    }
     await page.locator('.space-entry').filter({ hasText: 'Travel checklist' }).click()
     const frame = page.frameLocator('iframe.space-frame')
     await frame.getByRole('heading', { name: 'My checklist' }).waitFor()

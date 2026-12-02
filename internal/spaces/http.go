@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 )
 
 func respond(w http.ResponseWriter, v any, err error) {
@@ -41,15 +40,14 @@ func (s *Store) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/spaces", func(w http.ResponseWriter, r *http.Request) { v, e := s.List(r.Context()); respond(w, v, e) })
 	mux.HandleFunc("POST /v1/spaces", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Title     string `json:"title"`
-			Type      string `json:"type"`
-			SessionID string `json:"sessionId"`
+			Title string `json:"title"`
+			Type  string `json:"type"`
 		}
 		if e := decode(w, r, &in); e != nil {
 			respond(w, nil, e)
 			return
 		}
-		v, e := s.Create(r.Context(), in.Title, in.SessionID, in.Type)
+		v, e := s.Create(r.Context(), in.Title, in.Type)
 		respond(w, v, e)
 	})
 	mux.HandleFunc("GET /v1/spaces/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -79,24 +77,12 @@ func (s *Store) Handler() http.Handler {
 		v, e := s.WriteData(r.Context(), r.PathValue("id"), in)
 		respond(w, v, e)
 	})
-	mux.HandleFunc("GET /v1/spaces/{id}/release", func(w http.ResponseWriter, r *http.Request) {
-		revision := int64(0)
-		if value := r.URL.Query().Get("revision"); value != "" {
-			v, e := strconv.ParseInt(value, 10, 64)
-			if e != nil || v <= 0 {
-				respond(w, nil, ErrInvalid)
-				return
-			}
-			revision = v
-		}
-		v, e := s.Release(r.Context(), r.PathValue("id"), revision)
-		respond(w, v, e)
-	})
 	mux.HandleFunc("GET /v1/spaces/{id}/view", func(w http.ResponseWriter, r *http.Request) {
 		v, e := s.View(r.Context(), r.PathValue("id"))
 		respond(w, v, e)
 	})
 	s.routes(mux)
 	s.mediaRoutes(mux)
+	s.applicationRoutes(mux)
 	return mux
 }

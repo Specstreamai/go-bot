@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestHTTPDataScopeAndValidation(t *testing.T) {
 	s, _ := testStore(t)
-	v, _ := s.Create(context.Background(), "Trip", "", "")
+	v, _ := s.Create(context.Background(), "Trip", "")
 	h := s.Handler()
 	cases := []struct {
 		method, path, body string
@@ -77,7 +78,7 @@ func TestHTTPBusinessTypePersistsAndFallsBack(t *testing.T) {
 		}
 	}
 	s.Close()
-	reopened, err := Open(path, "")
+	reopened, err := Open(path, filepath.Join(filepath.Dir(path), "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}

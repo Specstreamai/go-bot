@@ -172,11 +172,11 @@ func TestDockerSpaceStandardRealModel(t *testing.T) {
 	// References come from the Host image shared directory. The evaluation
 	// does not install or inject design Skills.
 	var space struct {
-		ID       string
-		Revision int64
+		ID        string
+		Published bool
 	}
 	if !spec.Fresh {
-		json.Unmarshal(call("POST", "/v1/spaces", map[string]any{"title": spec.Title, "sessionId": chat.SessionID}, 200), &space)
+		json.Unmarshal(call("POST", "/v1/spaces", map[string]any{"title": spec.Title}, 200), &space)
 		call("PUT", "/v1/spaces/"+space.ID+"/data", map[string]any{"value": spec.Data}, 200)
 	}
 	if resumeFrom != "" {
@@ -210,17 +210,17 @@ func TestDockerSpaceStandardRealModel(t *testing.T) {
 		cleanup, done := context.WithTimeout(context.Background(), 25*time.Second)
 		defer done()
 		if space.ID != "" {
-			for name, suffix := range map[string]string{"release.json": "/release", "data-final.json": "/data"} {
+			for name, suffix := range map[string]string{"application.json": "/application", "data-final.json": "/data"} {
 				request, _ := http.NewRequestWithContext(cleanup, "GET", server.URL+"/v1/spaces/"+space.ID+suffix, nil)
 				if response, err := server.Client().Do(request); err == nil {
 					body, _ := io.ReadAll(response.Body)
 					response.Body.Close()
 					if response.StatusCode == 200 {
 						os.WriteFile(filepath.Join(output, name), body, 0600)
-						if name == "release.json" {
-							var published struct{ Source string }
+						if name == "application.json" {
+							var published struct{ HTML string }
 							json.Unmarshal(body, &published)
-							os.WriteFile(filepath.Join(output, "generated.tsx"), []byte(published.Source), 0600)
+							os.WriteFile(filepath.Join(output, "application-entry.html"), []byte(published.HTML), 0600)
 						}
 					}
 				}
@@ -282,6 +282,7 @@ finally:os.unlink(p)
 `, "/root/harness/.dsh/spaces/spaces.sqlite")
 			if bytes.HasPrefix(database, []byte("SQLite format 3")) {
 				os.WriteFile(filepath.Join(output, "host-spaces.sqlite"), database, 0600)
+				saveSpaceApplicationFiles(t, manager, cleanup, output)
 			}
 		}
 
@@ -303,13 +304,13 @@ finally:os.unlink(p)
 	for time.Now().Before(deadline) {
 		if space.ID == "" {
 			var spaces []struct {
-				ID, SessionID string
-				Revision      int64
+				ID        string
+				Published bool
 			}
 			json.Unmarshal(call("GET", "/v1/spaces", nil, 200), &spaces)
 			for _, candidate := range spaces {
-				if candidate.SessionID == chat.SessionID {
-					space.ID, space.Revision = candidate.ID, candidate.Revision
+				if candidate.ID != "" {
+					space.ID, space.Published = candidate.ID, candidate.Published
 					manifest["spaceId"] = space.ID
 					b, _ = json.MarshalIndent(manifest, "", "  ")
 					os.WriteFile(filepath.Join(output, "run.json"), b, 0600)
@@ -349,7 +350,7 @@ finally:os.unlink(p)
 		if err := realSpaceTurnFailure(currentJournal); err != nil {
 			t.Fatal("Standard Agent", err)
 		}
-		if space.Revision > 0 && realSpaceTurnEnded(currentJournal) {
+		if space.Published && realSpaceTurnEnded(currentJournal) {
 			preview, vision := false, false
 			for _, line := range bytes.Split(journal, []byte("\n")) {
 				var event struct {
@@ -365,8 +366,8 @@ finally:os.unlink(p)
 				if event.Data.Name == "readimage" {
 					vision = true
 				}
-				var args struct{ Operation string }
-				if event.Data.Name == "space" && json.Unmarshal([]byte(event.Data.Arguments), &args) == nil && args.Operation == "preview" {
+				var args struct{ Command string }
+				if event.Data.Name == "shellexecute" && json.Unmarshal([]byte(event.Data.Arguments), &args) == nil && strings.Contains(args.Command, "agent-browser") {
 					preview = true
 				}
 			}
@@ -387,7 +388,7 @@ finally:os.unlink(p)
 			finished = true
 			break
 		}
-		if realSpaceTurnEnded(currentJournal) && space.Revision == 0 {
+		if realSpaceTurnEnded(currentJournal) && !space.Published {
 			if !spec.Fresh {
 				t.Fatal("Standard Agent ended without publishing; see actual journal")
 			}
@@ -419,15 +420,15 @@ finally:os.unlink(p)
 		t.Fatal("Standard did not build the Space directly")
 	}
 
-	release := call("GET", "/v1/spaces/"+space.ID+"/release", nil, 200)
-	os.WriteFile(filepath.Join(output, "release.json"), release, 0600)
-	var published struct{ Source string }
+	release := call("GET", "/v1/spaces/"+space.ID+"/application", nil, 200)
+	os.WriteFile(filepath.Join(output, "application.json"), release, 0600)
+	var published struct{ HTML string }
 	json.Unmarshal(release, &published)
-	os.WriteFile(filepath.Join(output, "generated.tsx"), []byte(published.Source), 0600)
+	os.WriteFile(filepath.Join(output, "application-entry.html"), []byte(published.HTML), 0600)
 	os.WriteFile(filepath.Join(output, "data-final.json"), call("GET", "/v1/spaces/"+space.ID+"/data", nil, 200), 0600)
 	if spec.Natural {
-		// Retain the actual Host database, including compressed business JSON and compiled
-		// releases, for independent client checks after the disposable Host ends.
+		// Retain the actual Host database, including compressed business JSON, for independent client checks. Application files
+		// are retained separately, for independent client checks after the disposable Host ends.
 		database := manager.Exec(t, ctx, "python3", "-c", `import sqlite3,tempfile,os,sys
 fd,p=tempfile.mkstemp(suffix='.sqlite');os.close(fd)
 try:
@@ -439,6 +440,7 @@ finally:os.unlink(p)
 		if !bytes.HasPrefix(database, []byte("SQLite format 3")) {
 			t.Fatal("Host database snapshot is invalid")
 		}
+		saveSpaceApplicationFiles(t, manager, ctx, output)
 		if err := os.WriteFile(filepath.Join(output, "host-spaces.sqlite"), database, 0600); err != nil {
 			t.Fatal(err)
 		}

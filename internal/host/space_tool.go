@@ -21,44 +21,34 @@ import (
 
 // Space tools run within the ordinary Agent tool pipeline. Page bridges never expose this tool.
 type spaceTool struct {
-	store                *spaces.Store
-	sessionID, workspace string
-	previewBase          string
+	store    *spaces.Store
+	fileRoot string
 }
 
-func newSpaceToolProvider(store *spaces.Store, previewBase string) assembly.NativePresetToolProvider {
-	return func(_ context.Context, id assembly.NativeRuntimeIdentity, _ *sessionformat.LiveSession, _ assembly.Resources) ([]agent.Tool, error) {
-		return []agent.Tool{spaceTool{store: store, sessionID: id.SessionID, workspace: id.Workspace, previewBase: previewBase}, showSpaceTool{store: store}}, nil
+func newSpaceToolProvider(store *spaces.Store) assembly.NativePresetToolProvider {
+	return func(_ context.Context, _ assembly.NativeRuntimeIdentity, _ *sessionformat.LiveSession, _ assembly.Resources) ([]agent.Tool, error) {
+		return []agent.Tool{spaceTool{store: store}, showSpaceTool{store: store}}, nil
 	}
 }
 
 type spaceArgs struct {
-	DataPath       string             `json:"dataPath"`
-	Action         *spaces.Action     `json:"action"`
-	Refresh        *spaces.Refresh    `json:"refresh"`
-	Visibility     *spaces.Visibility `json:"visibility"`
-	Name           string             `json:"name"`
-	BuildID        string             `json:"buildId"`
-	RunID          string             `json:"runId"`
-	BackupID       string             `json:"backupId"`
-	RequestKey     string             `json:"requestKey"`
-	AssetID        string             `json:"assetId"`
-	Offset         int                `json:"offset"`
-	Operation      string             `json:"operation"`
-	ID             string             `json:"id"`
-	Title          string             `json:"title"`
-	Type           string             `json:"type"`
-	TargetRevision int64              `json:"targetRevision"`
-	SourcePath     string             `json:"sourcePath"`
-	CSS            string             `json:"css"`
-	Value          json.RawMessage    `json:"value"`
-	Pinned         *bool              `json:"pinned"`
-	Hidden         *bool              `json:"hidden"`
-	Archived       *bool              `json:"archived"`
+	DataPath   string             `json:"dataPath"`
+	Visibility *spaces.Visibility `json:"visibility"`
+	AssetID    string             `json:"assetId"`
+	Offset     int                `json:"offset"`
+	Operation  string             `json:"operation"`
+	ID         string             `json:"id"`
+	Title      string             `json:"title"`
+	Type       string             `json:"type"`
+	SourcePath string             `json:"sourcePath"`
+	Value      json.RawMessage    `json:"value"`
+	Pinned     *bool              `json:"pinned"`
+	Hidden     *bool              `json:"hidden"`
+	Archived   *bool              `json:"archived"`
 }
 
 func (t spaceTool) Spec() agent.ToolSpec {
-	return agent.ToolSpec{Name: "space", Description: "Create, inspect, publish and maintain persistent personal React/TypeScript spaces. Load the space-builder skill for building or editing. Publish reads a TSX workspace file and collects its relative media/CSS dependencies. Business data is one JSON object: read_data and write_data replace the whole value, with optional dataPath for workspace JSON files.", Parameters: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["operation"],"properties":{"operation":{"type":"string","enum":["list","create","inspect","publish","update","read_data","write_data","rollback","prepare","builds","publish_build","cancel_build","releases","define_action","actions","invoke_action","action_runs","complete_action_run","refresh","set_refresh","run_refresh","backups","backup","restore","set_visibility","export_source","preview","import_asset","export_asset","assets","import_backup"]},"id":{"type":"string"},"action":{"type":"object"},"refresh":{"type":"object"},"visibility":{"type":"object"},"name":{"type":"string"},"buildId":{"type":"string"},"runId":{"type":"string"},"backupId":{"type":"string"},"requestKey":{"type":"string"},"title":{"type":"string"},"type":{"type":"string","enum":["dashboard","travel","shopping","reading","work","finance","health","game","other"]},"targetRevision":{"type":"integer","minimum":1},"assetId":{"type":"string"},"offset":{"type":"integer","minimum":0},"sourcePath":{"type":"string"},"dataPath":{"type":"string"},"css":{"type":"string"},"value":{"type":"object"},"pinned":{"type":"boolean"},"hidden":{"type":"boolean"},"archived":{"type":"boolean"}}}`)}
+	return agent.ToolSpec{Name: "space", Description: "Create, inspect, publish and maintain personal web applications. Build and check projects with ordinary development tools. Publish copies a complete built directory inside the independent Space project (projectPath), containing index.html; it does not build code. Load space-builder for SDK and environment details. Business data is one JSON object: read_data and write_data replace the whole value, with optional dataPath for workspace JSON files.", Parameters: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["operation"],"properties":{"operation":{"type":"string","enum":["list","create","inspect","publish","update","read_data","write_data","set_visibility","import_asset","export_asset","assets","export_app"]},"id":{"type":"string"},"visibility":{"type":"object"},"title":{"type":"string"},"type":{"type":"string","enum":["dashboard","travel","shopping","reading","work","finance","health","game","other"]},"assetId":{"type":"string"},"offset":{"type":"integer","minimum":0},"sourcePath":{"type":"string"},"dataPath":{"type":"string"},"value":{"type":"object"},"pinned":{"type":"boolean"},"hidden":{"type":"boolean"},"archived":{"type":"boolean"}}}`)}
 }
 func (t spaceTool) Validate(raw json.RawMessage) error {
 	var a spaceArgs
@@ -75,20 +65,14 @@ func (t spaceTool) Validate(raw json.RawMessage) error {
 			return spaces.ErrInvalid
 		}
 		return nil
-	case "import_backup", "import_asset", "export_asset", "assets", "inspect", "read_data", "write_data", "publish", "rollback", "update", "prepare", "builds", "publish_build", "cancel_build", "releases", "define_action", "actions", "invoke_action", "action_runs", "complete_action_run", "refresh", "set_refresh", "run_refresh", "backups", "backup", "restore", "set_visibility", "export_source", "preview":
+	case "import_asset", "export_asset", "export_app", "assets", "inspect", "read_data", "write_data", "publish", "update", "set_visibility":
 		if uuid.Validate(a.ID) != nil {
 			return spaces.ErrInvalid
 		}
-		if (a.Operation == "publish" || a.Operation == "prepare" || a.Operation == "import_asset" || a.Operation == "export_asset" || a.Operation == "import_backup") && a.SourcePath == "" {
+		if (a.Operation == "publish" || a.Operation == "export_app" || a.Operation == "import_asset" || a.Operation == "export_asset") && a.SourcePath == "" {
 			return spaces.ErrInvalid
 		}
 		if a.Operation == "export_asset" && uuid.Validate(a.AssetID) != nil {
-			return spaces.ErrInvalid
-		}
-		if a.Operation == "rollback" && a.TargetRevision <= 0 {
-			return spaces.ErrInvalid
-		}
-		if a.Operation == "preview" && a.BuildID != "" && uuid.Validate(a.BuildID) != nil {
 			return spaces.ErrInvalid
 		}
 		if a.Operation == "write_data" && ((len(a.Value) == 0) == (a.DataPath == "")) {
@@ -104,163 +88,55 @@ func (t spaceTool) Execute(ctx context.Context, raw json.RawMessage) (string, er
 	}
 	var a spaceArgs
 	json.Unmarshal(raw, &a)
+	if a.Operation != "list" && a.Operation != "create" {
+		metadata, err := t.store.Get(ctx, a.ID)
+		if err != nil {
+			return "", err
+		}
+		t.fileRoot = metadata.ProjectPath
+	}
 	var v any
 	var err error
 	switch a.Operation {
 	case "list":
 		v, err = t.store.List(ctx)
 	case "create":
-		v, err = t.store.Create(ctx, a.Title, t.sessionID, a.Type)
+		v, err = t.store.Create(ctx, a.Title, a.Type)
 	case "inspect":
-		var m spaces.Space
-		m, err = t.store.Get(ctx, a.ID)
-		if err == nil {
-			release, re := t.store.Release(ctx, a.ID, 0)
-			data, de := t.store.ReadData(ctx, a.ID)
-			if re != nil && !errors.Is(re, spaces.ErrNotFound) {
-				return "", re
-			}
-			if de != nil && !errors.Is(de, spaces.ErrNotFound) {
-				return "", de
-			}
-			activeRelease := map[string]any{"assets": spaces.Manifest(release.HTML).Assets, "revision": release.Revision, "source": release.Source, "css": release.CSS, "createdAt": release.CreatedAt}
-			inspection := map[string]any{"space": m, "release": activeRelease, "data": data, "releaseAvailable": re == nil, "dataAvailable": de == nil}
-			v = inspection
-		}
-	case "preview":
-		if t.previewBase == "" {
-			return "", errors.New("Agent browser preview is unavailable in this runtime")
-		}
 		var metadata spaces.Space
 		metadata, err = t.store.Get(ctx, a.ID)
-		if err == nil && metadata.Archived {
-			err = spaces.ErrNotFound
-		}
 		if err == nil {
-			if a.BuildID != "" {
-				var build spaces.Build
-				build, err = t.store.Build(ctx, a.ID, a.BuildID)
-				if err == nil && build.Status != "ready" {
-					err = spaces.ErrInvalid
-				}
-			} else {
-				_, err = t.store.Release(ctx, a.ID, 0)
-			}
+			var data spaces.Data
+			data, err = t.store.ReadData(ctx, a.ID)
+			v = map[string]any{"space": metadata, "data": data, "applicationAvailable": metadata.Published}
 		}
+	case "publish":
+		var metadata spaces.Space
+		metadata, err = t.store.Get(ctx, a.ID)
 		if err == nil {
-			previewURL := t.previewBase + "/preview/" + a.ID
-			if a.BuildID != "" {
-				previewURL += "?buildId=" + a.BuildID
-			}
-			v = map[string]any{"url": previewURL, "readOnly": true, "viewport": map[string]int{"width": 390, "height": 844}, "hint": "Open this Host-local URL with the available browser, use a phone viewport and capture the actual interface. This is read-only and does not approve actions. It is not a public or cross-device URL."}
+			v, err = t.store.PublishFiles(ctx, a.ID, metadata.ProjectPath, a.SourcePath)
 		}
-	case "publish", "prepare":
-		_, err = t.source(a.SourcePath)
-		if err == nil {
-			if a.Operation == "prepare" {
-				var candidate spaces.Build
-				candidate, err = t.store.PrepareFiles(ctx, a.ID, t.workspace, a.SourcePath, a.CSS)
-				candidate.Source = ""
-				candidate.HTML = ""
-				candidate.CSS = ""
-				v = candidate
-			} else {
-				v, err = t.store.PublishFiles(ctx, a.ID, t.workspace, a.SourcePath, a.CSS)
-			}
-		}
-	case "builds":
-		v, err = t.store.Builds(ctx, a.ID)
-	case "publish_build":
-		v, err = t.store.PublishBuild(ctx, a.ID, a.BuildID)
-	case "cancel_build":
-		err = t.store.CancelBuild(ctx, a.ID, a.BuildID)
-		v = map[string]bool{"cancelled": err == nil}
-	case "releases":
-		v, err = t.store.Releases(ctx, a.ID)
-	case "define_action":
-		if a.Action == nil {
-			return "", spaces.ErrInvalid
-		}
-		v, err = t.store.DefineAction(ctx, a.ID, *a.Action)
-	case "actions":
-		v, err = t.store.Actions(ctx, a.ID)
-	case "invoke_action":
-		var args map[string]json.RawMessage
-		if len(a.Value) > 0 {
-			if err = json.Unmarshal(a.Value, &args); err != nil {
-				return "", err
-			}
-		}
-		v, err = t.store.Invoke(ctx, a.ID, a.Name, a.RequestKey, args, false)
-	case "action_runs":
-		if a.RunID != "" {
-			v, err = t.store.ActionRun(ctx, a.ID, a.RunID)
-		} else {
-			var list []spaces.ActionRun
-			list, err = t.store.ActionRuns(ctx, a.ID)
-			summaries := []map[string]any{}
-			for _, j := range list {
-				summaries = append(summaries, map[string]any{"id": j.ID, "action": j.Action, "status": j.Status, "sessionId": j.SessionID, "error": j.Error, "updatedAt": j.UpdatedAt})
-			}
-			v = summaries
-		}
-	case "complete_action_run":
-		err = t.store.StageResult(ctx, a.ID, a.RunID, t.sessionID, a.Value)
-		v = map[string]bool{"resultStaged": err == nil}
-	case "refresh":
-		v, err = t.store.Refresh(ctx, a.ID)
-	case "set_refresh":
-		if a.Refresh == nil {
-			return "", spaces.ErrInvalid
-		}
-		v, err = t.store.SetRefresh(ctx, a.ID, *a.Refresh)
-	case "run_refresh":
-		v, err = t.store.RunRefresh(ctx, a.ID, a.RequestKey)
-	case "backups":
-		v, err = t.store.Backups(ctx, a.ID)
-	case "backup":
-		var b spaces.Backup
-		b, err = t.store.Backup(ctx, a.ID)
-		v = map[string]any{"id": b.ID, "createdAt": b.CreatedAt}
-	case "restore":
-		var b spaces.Backup
-		b, err = t.store.Restore(ctx, a.ID, a.BackupID)
-		v = map[string]any{"recoveryBackupId": b.ID, "createdAt": b.CreatedAt}
-	case "import_backup":
-		v, err = t.store.ImportBackupFile(ctx, a.ID, t.workspace, a.SourcePath)
+	case "export_app":
+		err = t.store.ExportApplication(ctx, a.ID, t.fileRoot, a.SourcePath)
+		v = map[string]any{"sourcePath": a.SourcePath}
 	case "import_asset":
-		v, err = t.store.ImportWorkspaceAsset(ctx, a.ID, t.workspace, a.SourcePath)
+		v, err = t.store.ImportWorkspaceAsset(ctx, a.ID, t.fileRoot, a.SourcePath)
 	case "export_asset":
-		err = t.store.ExportAsset(ctx, a.ID, a.AssetID, t.workspace, a.SourcePath)
+		err = t.store.ExportAsset(ctx, a.ID, a.AssetID, t.fileRoot, a.SourcePath)
 		v = map[string]any{"sourcePath": a.SourcePath}
 	case "assets":
 		v, err = t.store.Assets(ctx, a.ID, a.Offset)
-	case "export_source":
-		var r spaces.Release
-		r, err = t.store.Release(ctx, a.ID, 0)
-		if err == nil {
-			err = t.exportSource(a.SourcePath, r.Source)
-			if err == nil {
-				err = t.store.ExportResources(ctx, a.ID, r.HTML, t.workspace, a.SourcePath)
-			}
-			v = map[string]any{"sourcePath": a.SourcePath, "revision": r.Revision}
-		}
 	case "set_visibility":
 		if a.Visibility == nil {
 			return "", spaces.ErrInvalid
 		}
 		v, err = t.store.SetVisibility(ctx, a.ID, *a.Visibility)
 
-	case "rollback":
-		if a.TargetRevision <= 0 {
-			return "", spaces.ErrInvalid
-		}
-		v, err = t.store.Rollback(ctx, a.ID, a.TargetRevision)
 	case "read_data":
 		var data spaces.Data
 		data, err = t.store.ReadData(ctx, a.ID)
 		if err == nil && a.DataPath != "" {
-			err = t.exportSource(a.DataPath, string(data.Value))
+			err = t.exportDataFile(a.DataPath, string(data.Value))
 			v = map[string]any{"dataPath": a.DataPath, "bytes": len(data.Value), "updatedAt": data.UpdatedAt}
 		} else {
 			v = data
@@ -269,7 +145,7 @@ func (t spaceTool) Execute(ctx context.Context, raw json.RawMessage) (string, er
 		value := a.Value
 		if a.DataPath != "" {
 			var raw string
-			raw, err = t.workspaceFile(a.DataPath, spaces.MaxData, "JSON data")
+			raw, err = t.projectFile(a.DataPath, spaces.MaxData, "JSON data")
 			value = json.RawMessage(raw)
 		}
 		if err == nil {
@@ -306,21 +182,18 @@ func (t spaceTool) Execute(ctx context.Context, raw json.RawMessage) (string, er
 
 	return string(b), err
 }
-func (t spaceTool) source(name string) (string, error) {
-	return t.workspaceFile(name, spaces.MaxSource, "TSX source")
-}
-func (t spaceTool) workspaceFile(name string, limit int64, kind string) (string, error) {
+func (t spaceTool) projectFile(name string, limit int64, kind string) (string, error) {
 	if name == "" {
 		return "", spaces.ErrInvalid
 	}
 	if filepath.IsAbs(name) {
 		var e error
-		name, e = filepath.Rel(t.workspace, name)
+		name, e = filepath.Rel(t.fileRoot, name)
 		if e != nil {
 			return "", e
 		}
 	}
-	root, err := os.OpenRoot(t.workspace)
+	root, err := os.OpenRoot(t.fileRoot)
 	if err != nil {
 		return "", err
 	}
@@ -341,18 +214,18 @@ func (t spaceTool) workspaceFile(name string, limit int64, kind string) (string,
 	return string(b), err
 }
 
-func (t spaceTool) exportSource(name, source string) error {
+func (t spaceTool) exportDataFile(name, source string) error {
 	if name == "" {
 		return spaces.ErrInvalid
 	}
 	if filepath.IsAbs(name) {
 		var err error
-		name, err = filepath.Rel(t.workspace, name)
+		name, err = filepath.Rel(t.fileRoot, name)
 		if err != nil {
 			return err
 		}
 	}
-	root, err := os.OpenRoot(t.workspace)
+	root, err := os.OpenRoot(t.fileRoot)
 	if err != nil {
 		return err
 	}

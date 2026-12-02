@@ -101,7 +101,7 @@ func TestStandardOwnsSpaceSkillsAndTool(t *testing.T) {
 			})
 			id := "preset-" + preset
 			claims := &sessionformat.ProcessClaims{}
-			factory := assembly.NativeFactory{Presets: newHostPresetRegistry(), PresetToolProviders: map[string]assembly.NativePresetToolProvider{"space": newSpaceToolProvider(nil, "")}, Storage: executor.NativeFileStorage{Store: sessionformat.FileStore{Root: filepath.Join(root, "journals"), ProjectCWD: cwd, Claim: claims.Acquire}, SessionID: id}, Builder: backgroundTestBuilder{root: root}, Model: model, Provider: "test", ModelID: "test-model", SystemPrompt: assembly.DefaultCoreSystemPrompt, Limits: agent.Limits{MaxSteps: 8, MaxToolCalls: 8, MaxModelCalls: 8}}
+			factory := assembly.NativeFactory{Presets: newHostPresetRegistry(), PresetToolProviders: map[string]assembly.NativePresetToolProvider{"space": newSpaceToolProvider(nil)}, Storage: executor.NativeFileStorage{Store: sessionformat.FileStore{Root: filepath.Join(root, "journals"), ProjectCWD: cwd, Claim: claims.Acquire}, SessionID: id}, Builder: backgroundTestBuilder{root: root}, Model: model, Provider: "test", ModelID: "test-model", SystemPrompt: assembly.DefaultCoreSystemPrompt, Limits: agent.Limits{MaxSteps: 8, MaxToolCalls: 8, MaxModelCalls: 8}}
 			live, err := factory.Activate(t.Context(), assembly.NativeRuntimeIdentity{UserID: "test", SessionID: id, Workspace: cwd, AgentPreset: preset})
 			if err != nil {
 				t.Fatal(err)

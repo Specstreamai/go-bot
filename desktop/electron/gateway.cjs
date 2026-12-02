@@ -2,7 +2,7 @@ const { readFile } = require('node:fs/promises')
 const path = require('node:path')
 
 const APP_ORIGIN = 'gobot://desktop'
-const CSP = "default-src 'self'; script-src 'self' data:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'self'"
+const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' data:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'self'; base-uri 'self'; form-action 'self'"
 
 function controllerURL(value) {
   if (typeof value !== 'string' || value.length > 2048) throw new Error('Enter a Controller URL.')
@@ -25,7 +25,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const requestHeaders = ['accept', 'content-type', 'x-user-id', 'x-client-time-zone', 'x-go-bot-client', 'last-event-id', 'range', 'if-range', 'if-none-match', 'if-modified-since']
 // net.fetch decodes HTTP compression; the upstream byte length may no longer
 // describe the returned stream. Let the local protocol determine its length.
-const responseHeaders = ['content-type', 'content-disposition', 'content-range', 'accept-ranges', 'x-harness-storage', 'x-harness-storage-source', 'etag', 'last-modified', 'cache-control']
+const responseHeaders = ['content-type', 'content-disposition', 'content-range', 'accept-ranges', 'x-harness-storage', 'x-harness-storage-source', 'etag', 'last-modified', 'cache-control', 'access-control-allow-origin']
 
 function gateway({ root, getController, fetchImpl = fetch }) {
   return async request => {

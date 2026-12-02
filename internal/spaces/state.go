@@ -8,10 +8,8 @@ import (
 )
 
 type State struct {
-	Sequence        string     `json:"sequence"`
-	DataUpdatedAt   string     `json:"dataUpdatedAt"`
-	LatestActionRun *ActionRun `json:"latestActionRun,omitempty"`
-	Refresh         *Refresh   `json:"refresh,omitempty"`
+	Sequence      string `json:"sequence"`
+	DataUpdatedAt string `json:"dataUpdatedAt"`
 }
 
 func (s *Store) State(ctx context.Context, id string) (State, error) {
@@ -28,20 +26,7 @@ func (s *Store) State(ctx context.Context, id string) (State, error) {
 	if e != nil {
 		return state, e
 	}
-	runs, e := s.ActionRuns(ctx, id)
-	if e != nil {
-		return state, e
-	}
-	suffix := ""
-	if len(runs) > 0 {
-		state.LatestActionRun = &runs[0]
-		suffix = runs[0].UpdatedAt + runs[0].Status
-	}
-	r, re := s.Refresh(ctx, id)
-	if re == nil {
-		state.Refresh = &r
-	}
-	state.Sequence = fmt.Sprintf("%d:%d:%s", v.Version, d.Revision, suffix)
+	state.Sequence = fmt.Sprintf("%d:%d:%s", v.Version, d.Revision, v.UpdatedAt)
 	state.DataUpdatedAt = d.UpdatedAt
 	return state, nil
 }

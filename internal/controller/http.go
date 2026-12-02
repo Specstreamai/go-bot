@@ -96,6 +96,14 @@ func (m *Manager) HandlerWithWeb(web WebOptions) http.Handler {
 			return
 		}
 		id := r.Header.Get(UserHeader)
+		if account := applicationFileAccount(r); account != "" {
+			if id != "" && id != account {
+				httpError(w, http.StatusBadRequest, "conflicting user identifiers")
+				return
+			}
+			id = account
+		}
+
 		// Native media elements cannot set X-User-ID. Keep query routing
 		// confined to inline session-file reads; it is not an API-wide login.
 		if isInlineSessionFile(r) || isInlineSpaceFile(r) {
@@ -346,5 +354,19 @@ func isInlineSpaceFile(r *http.Request) bool {
 		return false
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	return len(parts) == 6 && parts[0] == "v1" && parts[1] == "spaces" && uuid.Validate(parts[2]) == nil && uuid.Validate(parts[4]) == nil && ((parts[3] == "assets" && parts[5] == "content") || (parts[3] == "backups" && parts[5] == "export"))
+	return len(parts) == 6 && parts[0] == "v1" && parts[1] == "spaces" && uuid.Validate(parts[2]) == nil && uuid.Validate(parts[4]) == nil && (parts[3] == "assets" && parts[5] == "content")
+}
+
+// Published applications use an account path segment so ordinary relative URLs
+// retain account routing. This is the same read-only account selector as inline
+// media, never an API-wide authentication mechanism.
+func applicationFileAccount(r *http.Request) string {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return ""
+	}
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	if len(parts) >= 6 && parts[0] == "v1" && parts[1] == "spaces" && uuid.Validate(parts[2]) == nil && parts[3] == "app" && userName.MatchString(parts[4]) {
+		return parts[4]
+	}
+	return ""
 }

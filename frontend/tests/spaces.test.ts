@@ -49,11 +49,11 @@ test('frame document moves executable source into encoded scripts for opaque san
   frame.dispose()
 })
 
-test('space preview permits scoped reads and cannot mutate or approve actions', async () => {
+test('space preview permits scoped reads and removed Agent capabilities stay unavailable', async () => {
   const calls: { path: string; options?: RequestInit }[] = []
   const request: SpaceRequest = async <T>(path: string, options?: RequestInit) => {
     calls.push({ path, options })
-    return { revision: 2 } as T
+    return { sequence: '2' } as T
   }
   const send = (method: string, args: Record<string, unknown> = {}, preview = true) =>
     handleSpaceMessage({ channel: 'go-bot-space', id: 'read', method, args }, 'owned', request, preview)
@@ -64,13 +64,10 @@ test('space preview permits scoped reads and cannot mutate or approve actions', 
   for (const method of ['data.write', 'actions.invoke']) {
     assert.equal((await send(method))?.code, 'read_only')
   }
-  for (const method of ['records.list', 'records.get', 'records.patch', 'records.delete', 'actionRuns.confirm', 'actionRuns.cancel', 'http.request', 'builds.publish']) {
+  for (const method of ['records.list', 'records.get', 'records.patch', 'records.delete', 'actions.invoke', 'actionRuns.get', 'actionRuns.confirm', 'actionRuns.cancel', 'http.request', 'builds.publish']) {
     assert.ok((await send(method, {}, false))?.error)
   }
   assert.equal(calls.length, 2)
-  await send('actions.invoke', { name: 'calendar', requestKey: 'flight-1', args: { recordId: 'flight' } }, false)
-  assert.equal(calls[2].path, '/v1/spaces/owned/actions/calendar/invoke')
-  assert.deepEqual(JSON.parse(calls[2].options?.body as string), { requestKey: 'flight-1', args: { recordId: 'flight' } })
   const failedWrite = await handleSpaceMessage(
     {
       channel: 'go-bot-space',
@@ -84,6 +81,5 @@ test('space preview permits scoped reads and cannot mutate or approve actions', 
     }
   )
   assert.equal(failedWrite?.code, 'request_failed')
-  await send('actionRuns.get', { id: 'run-1', spaceId: 'someone-else' })
-  assert.equal(calls[3].path, '/v1/spaces/owned/action-runs/run-1')
+  assert.equal(calls.length, 2)
 })

@@ -18,6 +18,7 @@ RUN --mount=type=secret,id=build_ca,required=false \
     && NODE_EXTRA_CA_CERTS=/tmp/bootstrap-ca.crt pnpm install --frozen-lockfile --prod --ignore-scripts
 COPY extensions/cordis/src/ ./src/
 COPY build/spaces/package.json build/spaces/package-lock.json /opt/spaces/
+COPY build/spaces/sdk/ /opt/spaces/sdk/
 RUN npm --cafile=/tmp/bootstrap-ca.crt --prefix /opt/spaces ci --ignore-scripts --no-audit --no-fund
 COPY extensions/sdk/package.json extensions/sdk/index.mjs extensions/sdk/index.d.ts extensions/sdk/LICENSE extensions/sdk/README.md /opt/sdk/
 FROM golang:1.26-trixie AS toolchain
@@ -68,7 +69,8 @@ COPY --from=cordis /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/
 RUN node -e 'const fs = require("node:fs"), path = require("node:path"); const root = "/usr/local/lib/node_modules/pnpm"; fs.symlinkSync(path.join(root, require(root + "/package.json").bin.pnpm), "/usr/local/bin/pnpm")' \
     && pnpm --version
 
-ENV NODE_PATH=/usr/local/lib/node_modules GIN_MODE=release DSH_HOME=/root/harness/.dsh DSH_AGENTS_HOME=/root/harness/.agents \
+ENV GO_BOT_DEV_NODE_MODULES=/usr/share/go-bot/spaces/node_modules PATH="/usr/share/go-bot/spaces/node_modules/.bin:${PATH}" \
+    NODE_PATH=/usr/local/lib/node_modules GIN_MODE=release DSH_HOME=/root/harness/.dsh DSH_AGENTS_HOME=/root/harness/.agents \
     AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium
 COPY --from=compile /out/host /usr/local/bin/host
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/go-bot/

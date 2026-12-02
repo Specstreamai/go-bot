@@ -35,16 +35,19 @@ func TestConversationFileCanBeKeptInSpace(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(workspace, ref.Name), data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	store, err := spaces.Open(filepath.Join(root, "spaces", "spaces.sqlite"), "")
+	store, err := spaces.Open(filepath.Join(root, "spaces", "spaces.sqlite"), filepath.Join(filepath.Dir(filepath.Join(root, "spaces", "spaces.sqlite")), "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	v, err := store.Create(t.Context(), "Family", "chat", "dashboard")
+	v, err := store.Create(t.Context(), "Family", "dashboard")
+	if err == nil {
+		err = os.WriteFile(filepath.Join(v.ProjectPath, ref.Name), data, 0600)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	tool := spaceTool{store: store, workspace: workspace, sessionID: "chat"}
+	tool := spaceTool{store: store, fileRoot: workspace}
 	args, _ := json.Marshal(map[string]any{"operation": "import_asset", "id": v.ID, "sourcePath": ref.Name})
 	result, err := tool.Execute(t.Context(), args)
 	if err != nil {
@@ -54,7 +57,7 @@ func TestConversationFileCanBeKeptInSpace(t *testing.T) {
 	if json.Unmarshal([]byte(result), &asset) != nil || asset.ID == "" {
 		t.Fatal(result)
 	}
-	if err = os.RemoveAll(workspace); err != nil {
+	if err = os.Remove(filepath.Join(v.ProjectPath, ref.Name)); err != nil {
 		t.Fatal(err)
 	}
 	reply := httptest.NewRecorder()
@@ -90,21 +93,21 @@ func TestSpaceBuilderDiscoveryAndUserPreservation(t *testing.T) {
 }
 func TestSpaceToolCreateAndWorkspaceBoundary(t *testing.T) {
 	root := t.TempDir()
-	s, e := spaces.Open(filepath.Join(root, "spaces.sqlite"), "")
+	s, e := spaces.Open(filepath.Join(root, "spaces.sqlite"), filepath.Join(filepath.Dir(filepath.Join(root, "spaces.sqlite")), "projects"))
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer s.Close()
 	workspace := filepath.Join(root, "work")
 	os.Mkdir(workspace, 0700)
-	tool := spaceTool{store: s, sessionID: "chat", workspace: workspace}
+	tool := spaceTool{store: s, fileRoot: workspace}
 	result, e := tool.Execute(context.Background(), json.RawMessage(`{"operation":"create","title":"Trip","type":"travel"}`))
 	if e != nil {
 		t.Fatal(e)
 	}
 	var v spaces.Space
 	json.Unmarshal([]byte(result), &v)
-	if v.SessionID != "chat" || v.Type != "travel" {
+	if v.Type != "travel" {
 		t.Fatal(result)
 	}
 	for _, change := range []struct{ fields, want string }{
@@ -123,105 +126,89 @@ func TestSpaceToolCreateAndWorkspaceBoundary(t *testing.T) {
 	os.WriteFile(secret, []byte("private"), 0600)
 	os.Symlink(secret, filepath.Join(workspace, "escape.tsx"))
 	for _, name := range []string{"../private.tsx", "escape.tsx", secret} {
-		if _, e = tool.source(name); e == nil {
+		if _, e = tool.projectFile(name, spaces.MaxData, "JSON data"); e == nil {
 			t.Fatalf("source escaped workspace: %s", name)
 		}
 	}
 }
 
-func TestSpaceSourceExportDoesNotOverwriteOrEscape(t *testing.T) {
+func TestSpaceDataExportDoesNotOverwriteOrEscape(t *testing.T) {
 	root := t.TempDir()
 	workspace := filepath.Join(root, "workspace")
 	if e := os.Mkdir(workspace, 0700); e != nil {
 		t.Fatal(e)
 	}
-	tool := spaceTool{workspace: workspace}
-	if e := tool.exportSource("source.tsx", "original"); e != nil {
+	tool := spaceTool{fileRoot: workspace}
+	if e := tool.exportDataFile("source.tsx", "original"); e != nil {
 		t.Fatal(e)
 	}
-	if e := tool.exportSource("source.tsx", "replacement"); e == nil {
+	if e := tool.exportDataFile("source.tsx", "replacement"); e == nil {
 		t.Fatal("overwrote an existing file")
 	}
 	if e := os.Symlink(root, filepath.Join(workspace, "escape")); e != nil {
 		t.Fatal(e)
 	}
 	for _, name := range []string{"../outside.tsx", "escape/outside.tsx", filepath.Join(root, "outside.tsx")} {
-		if e := tool.exportSource(name, "secret"); e == nil {
+		if e := tool.exportDataFile(name, "secret"); e == nil {
 			t.Fatalf("export escaped workspace: %s", name)
 		}
 	}
-	content, e := tool.source("source.tsx")
+	content, e := tool.projectFile("source.tsx", spaces.MaxData, "JSON data")
 	if e != nil || content != "original" {
 		t.Fatalf("%q %v", content, e)
 	}
 }
 
-func TestInspectUsesGenericToolLimitsAndExportsFullSource(t *testing.T) {
+func TestPublishAndExportOrdinaryApplication(t *testing.T) {
 	root := t.TempDir()
-	modules := filepath.Join(root, "modules")
-	for name, source := range map[string]string{"react/index.js": "export default {createElement(){}}", "react-dom/client.js": "export const createRoot=()=>({render(){}})"} {
-		file := filepath.Join(modules, name)
-		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(source), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	store, err := spaces.Open(filepath.Join(root, "spaces.sqlite"), modules)
+	store, err := spaces.Open(filepath.Join(root, "spaces.sqlite"), filepath.Join(filepath.Dir(filepath.Join(root, "spaces.sqlite")), "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	v, err := store.Create(t.Context(), "Large app", "chat", "")
+	v, err := store.Create(t.Context(), "App", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := "export default function App(){return null}\n/*" + strings.Repeat("large interface source ", 30000) + "*/"
-	if _, err := store.Publish(t.Context(), v.ID, source, ""); err != nil {
-		t.Fatal(err)
-	}
-	tool := spaceTool{store: store, workspace: root, sessionID: "chat"}
-	args, _ := json.Marshal(map[string]any{"operation": "inspect", "id": v.ID})
-	text, err := tool.Execute(t.Context(), args)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var inspection struct {
-		Space   spaces.Space
-		Release struct {
-			Source   string
-			Revision int64
+	dist := filepath.Join(v.ProjectPath, "dist")
+	os.MkdirAll(filepath.Join(dist, "my-images"), 0700)
+	os.WriteFile(filepath.Join(dist, "index.html"), []byte(`<html><head></head><body><img src="./my-images/cover.png"></body></html>`), 0600)
+	os.WriteFile(filepath.Join(dist, "my-images", "cover.png"), []byte("image bytes"), 0600)
+	tool := spaceTool{store: store, fileRoot: root}
+	for _, operation := range []string{"publish", "export_app"} {
+		sourcePath := "dist"
+		if operation == "export_app" {
+			sourcePath = "exported"
+		}
+		args, _ := json.Marshal(map[string]any{"operation": operation, "id": v.ID, "sourcePath": sourcePath})
+		if _, err = tool.Execute(t.Context(), args); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if json.Unmarshal([]byte(text), &inspection) != nil || inspection.Release.Source != source || inspection.Release.Revision != 1 || len(text) <= 24<<10 {
-		t.Fatal("Space applied its retired private output cap", text)
+	raw, err := os.ReadFile(filepath.Join(v.ProjectPath, "exported", "my-images", "cover.png"))
+	if err != nil || string(raw) != "image bytes" {
+		t.Fatal(string(raw), err)
 	}
-	args, _ = json.Marshal(map[string]any{"operation": "export_source", "id": v.ID, "sourcePath": "export.tsx"})
-	if _, err := tool.Execute(t.Context(), args); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(filepath.Join(root, "export.tsx"))
-	if err != nil || string(b) != source {
-		t.Fatal("source export was truncated", err)
-	}
-	if loaded, err := tool.source("export.tsx"); err != nil || loaded != source {
-		t.Fatal("tool file reader retained the old source limit", err)
+	for _, op := range []string{"prepare", "preview", "publish_build", "rollback", "releases", "backup", "restore", "builds"} {
+		args, _ := json.Marshal(map[string]any{"operation": op, "id": v.ID})
+		if err = tool.Validate(args); err == nil {
+			t.Fatal("retired operation accepted", op)
+		}
 	}
 }
 
 func TestSpaceJSONFileRoundTripAndReceipt(t *testing.T) {
 	root := t.TempDir()
-	store, err := spaces.Open(filepath.Join(root, "spaces.sqlite"), root)
+	store, err := spaces.Open(filepath.Join(root, "spaces.sqlite"), filepath.Join(filepath.Dir(filepath.Join(root, "spaces.sqlite")), "projects"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	v, err := store.Create(t.Context(), "JSON app", "chat", "")
+	v, err := store.Create(t.Context(), "JSON app", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	tool := spaceTool{store: store, workspace: root, sessionID: "chat"}
+	tool := spaceTool{store: store, fileRoot: root}
 	execute := func(op string, fields map[string]any) string {
 		t.Helper()
 		fields["operation"], fields["id"] = op, v.ID
@@ -233,7 +220,7 @@ func TestSpaceJSONFileRoundTripAndReceipt(t *testing.T) {
 		return out
 	}
 	raw := `{"自由字段":"` + strings.Repeat("a", 60<<10) + `","nested":[true,null,{"x":2}]}`
-	if err = os.WriteFile(filepath.Join(root, "input.json"), []byte(raw), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(v.ProjectPath, "input.json"), []byte(raw), 0600); err != nil {
 		t.Fatal(err)
 	}
 	receipt := execute("write_data", map[string]any{"dataPath": "input.json"})
@@ -245,7 +232,7 @@ func TestSpaceJSONFileRoundTripAndReceipt(t *testing.T) {
 		t.Fatal("private Space cap still active")
 	}
 	execute("read_data", map[string]any{"dataPath": "output.json"})
-	out, err := os.ReadFile(filepath.Join(root, "output.json"))
+	out, err := os.ReadFile(filepath.Join(v.ProjectPath, "output.json"))
 	if err != nil || string(out) != raw {
 		t.Fatal("JSON file truncated", err)
 	}
@@ -253,6 +240,48 @@ func TestSpaceJSONFileRoundTripAndReceipt(t *testing.T) {
 		b, _ := json.Marshal(args)
 		if _, err = tool.Execute(t.Context(), b); err == nil {
 			t.Fatal("invalid old/ambiguous/path operation accepted", args)
+		}
+	}
+}
+
+func TestSpaceProjectIsIndependentOfConversationWorkspaces(t *testing.T) {
+	root := t.TempDir()
+	projects := filepath.Join(root, "workspaces", "spaces")
+	store, err := spaces.Open(filepath.Join(root, "spaces.sqlite"), projects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	first := spaceTool{store: store, fileRoot: filepath.Join(root, "chat-one")}
+	raw, err := first.Execute(t.Context(), json.RawMessage(`{"operation":"create","title":"Shared project"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var app spaces.Space
+	if json.Unmarshal([]byte(raw), &app) != nil || app.ProjectPath != filepath.Join(projects, app.ID) {
+		t.Fatal(raw)
+	}
+	if strings.Contains(raw, "sessionId") {
+		t.Fatal("Space retained a conversation binding", raw)
+	}
+	dist := filepath.Join(app.ProjectPath, "dist")
+	os.MkdirAll(dist, 0700)
+	os.WriteFile(filepath.Join(dist, "index.html"), []byte("<h1>Independent project</h1>"), 0600)
+	second := spaceTool{store: store, fileRoot: filepath.Join(root, "chat-two")}
+	args, _ := json.Marshal(map[string]string{"operation": "publish", "id": app.ID, "sourcePath": "dist"})
+	if _, err = second.Execute(t.Context(), args); err != nil {
+		t.Fatal(err)
+	}
+	os.RemoveAll(filepath.Join(root, "chat-one"))
+	os.RemoveAll(filepath.Join(root, "chat-two"))
+	got, err := store.Application(t.Context(), app.ID)
+	if err != nil || !strings.Contains(got.HTML, "Independent project") {
+		t.Fatal(got, err)
+	}
+	for _, op := range []string{"define_action", "invoke_action", "action_runs", "set_refresh", "run_refresh", "complete_action_run"} {
+		args, _ = json.Marshal(map[string]string{"operation": op, "id": app.ID})
+		if second.Validate(args) == nil {
+			t.Fatal("retired Agent execution API", op)
 		}
 	}
 }

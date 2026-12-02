@@ -20,14 +20,6 @@ async function run() {
   } else {
    browser = await chromium.launch({ channel: 'chrome', headless: true })
    page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'en-US' })
-   if (process.env.SPACES_AGENT_PREVIEW) {
-    await page.goto(process.env.SPACES_AGENT_PREVIEW)
-    const preview = page.frameLocator('iframe')
-    await preview.getByAltText('Cover', { exact: true }).evaluate(img => img.complete && img.naturalWidth ? undefined : new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject }))
-    assert.ok((await preview.getByLabel('CSS cover').evaluate(el => getComputedStyle(el).backgroundImage)).includes('/assets/'))
-    await page.screenshot({ path: path.join(out, 'agent-preview.png') })
-    checks.push('Agent browser preview renders relative media and CSS dependencies')
-   }
    await page.goto(fixture.origin)
   }
   page.on('console',message=>{if(message.type()==='error')console.error('BROWSER',message.text())});
@@ -112,13 +104,6 @@ async function run() {
   await page.getByRole('button', { name: 'Chats', exact: true }).click()
   await card.waitFor()
   assert.equal(fixture.records.filter(r => r.path.endsWith('/view')).length, 1)
-  await page.context().setOffline(true)
-  await page.getByRole('button', { name: 'Chats', exact: true }).waitFor()
-  const cached = card.frameLocator('iframe').getByAltText('Cover', { exact: true })
-  await cached.evaluate(img => img.complete && img.naturalWidth ? undefined : new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject }))
-  assert.match(await cached.getAttribute('src'), /^data:image/)
-  checks.push('chat thumbnail is available from persistent local cache when offline')
-  await page.context().setOffline(false)
   assert.deepEqual(errors, [])
   await fs.writeFile(path.join(out, 'result.json'), JSON.stringify({ native, checks, errors, inferenceCalls: 0 }, null, 2))
   console.log(JSON.stringify({ native, checks, errors }))

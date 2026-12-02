@@ -27,8 +27,8 @@ func (s *Store) View(ctx context.Context, id string) (View, error) {
 	if err != nil {
 		return v, err
 	}
-	if metadata.Revision > 0 {
-		r, e := s.Release(ctx, id, 0)
+	if metadata.Published {
+		r, e := s.Application(ctx, id)
 		if e != nil {
 			return v, e
 		}
